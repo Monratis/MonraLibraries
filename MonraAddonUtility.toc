@@ -3,6 +3,7 @@
 ## Notes: Shared data and tools for Monratis' addons: auction house prices updated several times a day. /mau
 ## Author: Monratis
 ## Version: 1.0.0
+## X-Curse-Project-ID: 1889334
 ## IconTexture: Interface/AddOns/MonraAddonUtility/icon.tga
 ## X-License: MIT
 ## X-Website: https://github.com/Monratis/MonraAddonUtility
