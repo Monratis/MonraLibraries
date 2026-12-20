@@ -45,6 +45,113 @@ now = now + 15 * 86400
 check("too old", lib.Price(123), nil)
 SlashCmdList.MONRALIBRARIES("")
 
+-- the hub: builds, opens an addon's settings, and adds its height to the Esc menu once per layout
+do
+    local function widget()
+        local w = { shown = true, height = 0 }
+        return setmetatable(w, { __index = function(_, key)
+            if key == "CreateTexture" or key == "CreateFontString" then return widget end
+            if key == "SetShown" then return function(self, v) self.shown = v end end
+            if key == "Show" then return function(self) self.shown = true end end
+            if key == "Hide" then return function(self) self.shown = false end end
+            if key == "IsShown" then return function(self) return self.shown end end
+            if key == "SetHeight" then return function(self, v) self.height = v end end
+            if key == "GetHeight" then return function(self) return self.height end end
+            if key == "GetStringWidth" or key == "GetVerticalScroll" or key == "GetFrameLevel" then return function() return 40 end end
+            if key:match("^%u") then return function() end end
+        end })
+    end
+    CreateFrame, UIParent, UISpecialFrames = widget, widget(), {}
+    hooksecurefunc = function(t, name, post)
+        local original = t[name]
+        t[name] = function(...) original(...) post(...) end
+    end
+    local loaded = { WhoWonThat = true }
+    C_AddOns = { DoesAddOnExist = function(f) return loaded[f] == true or f == "MonraUtilities" end, IsAddOnLoaded = function(f) return loaded[f] end, GetAddOnMetadata = function() return "1" end }
+    MonraConflictCenter = { STYLE = { bg = { 0, 0, 0 }, panel = { 0, 0, 0 }, panelHi = { 0, 0, 0 },
+        accent = { 0, 0, 0 }, text = { 0, 0, 0 }, dim = { 0, 0, 0 }, border = { 0, 0, 0 } } }
+    GameMenuFrame = widget()
+    GameMenuFrame.Layout = function(self) self.height = 300 end
+    dofile("Libs/HubSettings.lua")
+    dofile("Libs/Hub.lua")
+    MonraHub:AddMenuButton(GameMenuFrame)
+    GameMenuFrame:Layout()
+    GameMenuFrame:Layout()
+    check("menu height", GameMenuFrame.height, 340)
+    local asked
+    SlashCmdList.WHOWONTHAT = function(arg) asked = arg end
+    SlashCmdList.MONRALIBRARIES("hub")
+    check("hub shown", MonraHub.frame.shown, true)
+    check("starts at home", MonraHub.selected, 0)
+    local folders = {}
+    for i, addon in ipairs(MonraHub.addons) do folders[addon.folder] = i end
+    check("a private addon that is there is listed", folders.MonraUtilities ~= nil, true)
+    check("a private addon that is not there is not", folders.PrivateFriendsList, nil)
+    check("a missing public addon gets the store button", MonraHub.frame.cards[1].store ~= nil, true)
+    check("an installed one does not", MonraHub.frame.cards[2].store, nil)
+    MonraHub:Select(1)
+    check("store button on its page", MonraHub.frame.store.shown, true)
+    MonraHub:ShowLink(MonraHub.frame.store.addon)
+    check("link", MonraHub.linkBox.url, "https://www.curseforge.com/wow/addons/qtp")
+    MonraHub:Select(2)
+    check("no store button on an installed one", MonraHub.frame.store.shown, false)
+    MonraHub:OpenAddon(1)
+    check("missing addon does nothing", MonraHub.frame.shown, true)
+    MonraHub:OpenAddon(2)
+    check("settings asked", asked, "options")
+    check("hub closed", MonraHub.frame.shown, false)
+
+    -- an addon that registers its settings gets them drawn, and they write its saved table
+    local saved, told, canvas = { on = false, size = 3 }, 0, widget()
+    MonraHub:Register("WhoWonThat", function(api)
+        local S = api.Settings
+        local main, layout = S.RegisterVerticalLayoutCategory("x")
+        layout:AddInitializer(api.CreateSettingsListSectionHeaderInitializer("Head"))
+        local on = S.RegisterAddOnSetting(main, "a", "on", saved, S.VarType.Boolean, "On", false)
+        on:SetValueChangedCallback(function() told = told + 1 end)
+        local parent = S.CreateCheckbox(main, on)
+        local options = S.CreateSliderOptions(1, 9, 1)
+        S.CreateSlider(main, S.RegisterAddOnSetting(main, "b", "size", saved, S.VarType.Number, "Size", 1), options)
+            :SetParentInitializer(parent, function() return saved.on end)
+        S.CreateDropdown(main, S.RegisterProxySetting(main, "c", S.VarType.String, "Pick", "a",
+            function() return "a" end, function() end), function()
+            local c = S.CreateControlTextContainer()
+            c:Add("a", "A")
+            return c:GetData()
+        end)
+        layout:AddInitializer(api.CreateSettingsButtonInitializer("B", "Go", function() end))
+        S.RegisterCanvasLayoutSubcategory(main, canvas, "Canvas")
+    end)
+    MonraHub:Open()
+    MonraHub:Select(2)
+    local page = MonraHub.page
+    check("rows drawn", #page.widgets, 5)
+    check("child greyed", page.rows[3].applies(), false)
+    local model = MonraHub:Model("WhoWonThat")
+    page.rows[2].setting:SetValue(true)
+    MonraHub:Refresh()
+    check("saved", saved.on, true)
+    check("told", told, 1)
+    check("search", #MonraHub:Find("size"), 1)
+    MonraHub.frame.results.buttons = {}
+    MonraHub:ShowResults("si")
+    check("the typed letters are coloured", MonraHub.frame.results.buttons[1].result.label, "Size")
+    check("the places left empty get the cards", MonraHub:InfoCard(MonraHub.frame.home, 6) ~= nil, true)
+    check("price age on the card", MonraHub:PriceLine(true):find("Auction prices", 1, true), nil)
+    MonraHub:Jump(MonraHub:Find("size")[1])
+    check("jumped", MonraHub.page, model.pages[1])
+    MonraHub:ShowPage(2)
+    check("canvas page", MonraHub.page, model.pages[2])
+    MonraHub:OpenAddon(2)
+    check("own window asked", asked, "book")
+    MonraHub:Open()
+    MonraHub:Select(2)
+    MonraHub:ShowPage(1)
+    saved.on = true
+    MonraHub:ResetPage()
+    check("page reset", saved.on, false)
+end
+
 -- a generated data file parses and answers
 if arg[1] then
     now = os.time()
@@ -58,6 +165,8 @@ if arg[1] then
         print(f, lib.House(), count)
     end
 end
+
+loadfile("tests/test_conflicts.lua")(check)
 
 print(failed == 0 and "All tests passed." or (failed .. " failed"))
 os.exit(failed == 0 and 0 or 1)

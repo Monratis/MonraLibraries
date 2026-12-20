@@ -1,3 +1,15 @@
+## 1.1.0
+
+- Hub first page: bigger art, readable descriptions, clickable tiles, the slash command under the name, and a card with the price age and "who does what" in the empty place.
+- The hub window is no longer see-through.
+- Hub: cleaner tabs, lighter search results and dropdown lists (Enter takes the first result), settings fade out where there is more to scroll, and a readable slider value.
+- In the hub, a missing Monra addon is greyed out with a "Get it on CurseForge" link.
+- One shared engine for "who does what" (`MonraConflicts`); the addons move to it in later versions.
+- The hub and the word "Monra" take the colour of your class.
+- Esc > Options > AddOns has one "Monra Addons" entry with a button to the hub instead of a panel per addon.
+- Monra Addons hub: a button in the Esc menu (or `/mlib hub`) opens one window with all Monra addons on the left, their settings pages as tabs and every option inside.
+- The addon list groups this addon under "Monra Addons".
+
 ## 1.0.1
 
 - Only /mlib opens this addon (/mau is gone), and the shared "Who does what" window is up to date.

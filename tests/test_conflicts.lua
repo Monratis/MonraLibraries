@@ -1,0 +1,204 @@
+-- MonraConflicts against the real window data (MonraConflictCenter). Run by tests/test.lua.
+local check = ...
+
+local loaded = {}
+C_AddOns = { IsAddOnLoaded = function(f) return loaded[f] == true end, GetAddOnMetadata = function() end }
+CreateFrame, MonraConflictCenter, MonraBagSystemAPI, QuestTrackerProAPI = nil, nil, nil, nil
+dofile("Libs/MonraConflictCenter.lua")
+dofile("Libs/MonraConflicts.lua")
+local center, E = MonraConflictCenter, MonraConflicts
+
+local db, account, ours, theirs, shared = {}, {}, { autoSell = true }, {}, {}
+local quiet = {}
+local bags = E:New({
+    folder = "MonraBagSystem", title = "Bags", command = "/eb conflicts",
+    store = function() return db end,
+    accountStore = function() return account end,
+    features = {
+        ["vendor.autoSell"] = { label = "Sell", on = function() return ours.autoSell end,
+            set = function(on) ours.autoSell = on end },
+        ["bags.window"] = { label = "Bags", core = true },
+    },
+    rules = {
+        { feature = "vendor.autoSell", addon = "ElvUI", name = "ElvUI",
+            profile = function() return theirs end,
+            on = function(p) return p.sell ~= false end,
+            save = function(p) return p.sell end,
+            off = function(p) p.sell = false end,
+            restore = function(p, v) p.sell = v end },
+        { feature = "vendor.autoSell", addon = "Leatrix_Plus", name = "Leatrix", manual = true },
+        { id = "bagnon", feature = "bags.window", addon = "Bagnon", name = "Bagnon", whole = true },
+        { id = "shared", feature = "vendor.autoSell", addon = "Scrap", account = true,
+            profile = function() return shared end,
+            on = function(p) return p.on end,
+            save = function(p) return p.on end,
+            off = function(p) p.on = false end,
+            restore = function(p, v) p.on = v end },
+    },
+})
+local elv = "vendor.autoSell@ElvUI"
+
+check("nothing loaded", #bags:Rows(), 0)
+loaded.ElvUI = true
+local row = bags:Rows()[1]
+check("asks", row and row.id, elv)
+check("not asked yet", row.asked, false)
+check("both run before the answer", bags:Yields("vendor.autoSell"), false)
+check("nothing handled yet", #bags:Handled(), 0)
+check("window sees one question", #(center:Collect()), 1)
+bags:MarkAsked(elv)
+check("marked", bags:Rows()[1].asked, true)
+
+-- picking us turns theirs off and keeps the unset value; picking them gives exactly that back
+bags:Choose(elv, "us")
+check("theirs off", theirs.sell, false)
+check("handled, ours", bags:Handled()[1].owner, "MonraBagSystem")
+check("ours runs", bags:Yields("vendor.autoSell"), false)
+bags:Choose(elv, "them")
+check("unset given back as unset", theirs.sell, nil)
+check("our setting follows", ours.autoSell, false)
+check("we yield", bags:Yields("vendor.autoSell"), true)
+check("handled, theirs", bags:Handled()[1].off, "MonraBagSystem")
+theirs.sell = false
+check("theirs switched off by hand: ours is back", bags:Yields("vendor.autoSell"), false)
+theirs.sell = nil
+check("ticking our box takes it back", bags:OurSettingOn("vendor.autoSell"), false)
+check("theirs off again", theirs.sell, false)
+check("our setting on", ours.autoSell, true)
+bags:Choose(elv, nil)
+check("ask again restores", theirs.sell, nil)
+check("ask again forgets", bags:Rows()[1].asked, false)
+
+-- their switch cannot be reached: still both, with a hint
+loaded.ElvUI, loaded.Leatrix_Plus = false, true
+bags:Choose("vendor.autoSell@Leatrix_Plus", "us")
+check("manual: nothing handled", #bags:Handled(), 0)
+check("manual hint", bags:Rows()[1].hint ~= nil, true)
+loaded.Leatrix_Plus = false
+
+-- a whole addon: the window gets the folder; a core feature asks for a reload
+loaded.Bagnon = true
+check("off folder", bags:Rows()[1].offFolder, "Bagnon")
+check("core needs reload", bags:Choose("bagnon", "them"), true)
+check("same pick again", bags:Choose("bagnon", "them"), false)
+check("we yield the window", bags:Yields("bags.window"), true)
+loaded.Bagnon = false
+check("gone: ours is back", bags:Yields("bags.window"), false)
+
+-- account-wide settings: the old value is kept account-wide and another character gives it back
+loaded.Scrap, shared.on = true, true
+bags:Choose("shared", "us")
+check("kept account-wide", account.marks.shared.value, true)
+db = {}
+bags:Apply()
+check("other character restores", shared.on, true)
+check("mark dropped", account.marks.shared, nil)
+loaded.Scrap = false
+
+check("unknown id", bags:Choose("nope", "us"), false)
+local ready = db
+db = nil
+check("no store: no rows", #bags:Rows(), 0)
+check("no store: no yield", bags:Yields("vendor.autoSell"), false)
+db = ready
+
+-- siblings: the owner does it, the other steps aside and never touches the outside addon
+local qdb, qtheirs = {}, { sell = true }
+local quest = E:New({
+    folder = "QuestTrackerPro", title = "Quest", store = function() return qdb end,
+    features = { ["vendor.autoSell"] = { label = "Sell" }, ["quest.autoAccept"] = { label = "Accept" } },
+    rules = {
+        { feature = "vendor.autoSell", addon = "ElvUI", profile = function() return qtheirs end,
+            on = function(p) return p.sell end, off = function(p) p.sell = false end,
+            save = function(p) return p.sell end,
+            restore = function(p, v) p.sell = v end },
+        { id = "questie", feature = "quest.autoAccept", addon = "Questie", undecided = "yield" },
+    },
+})
+local sells = true
+MonraBagSystemAPI = { SellsJunk = function() return sells end }
+loaded.QuestTrackerPro, loaded.MonraBagSystem, loaded.ElvUI = true, true, true
+check("sibling owns", quest:Yields("vendor.autoSell"), true)
+check("no question about it", #quest:Rows(), 1)
+check("automatic row", quest:Rows()[1].auto, true)
+qdb.choices = { ["vendor.autoSell@ElvUI"] = "us" }
+quest:Apply()
+check("settled rule leaves theirs alone", qtheirs.sell, true)
+check("told once", #quest:NewNotes(), 1)
+check("not twice", #quest:NewNotes(), 0)
+local handed = bags:Handled()[1]
+check("owner reports the hand-over too", handed.off, "QuestTrackerPro")
+check("owner is us", handed.owner, "MonraBagSystem")
+db.choices = { [elv] = "them" }
+check("owner gave it away: reports who does it", bags:Handled()[1].owner, "ElvUI")
+db.choices = {}
+local _, _, auto = center:Collect()
+check("one line for both reports", #auto, 1)
+sells = false
+check("owner's option off: back", quest:Yields("vendor.autoSell"), false)
+quest:Apply()
+check("our pick applies again", qtheirs.sell, false)
+
+-- "yield" until answered
+loaded.Questie = true
+check("default yields", quest:Yields("quest.autoAccept"), true)
+local found
+for _, h in ipairs(quest:Handled()) do
+    if h.feature == "quest.autoAccept" then found = h end
+end
+check("default is automatic", found and found.auto, true)
+quest:Choose("questie", "us")
+check("picked us", quest:Mine("quest.autoAccept"), true)
+check("and we run", quest:Yields("quest.autoAccept"), false)
+quest:Print(function(line) quiet[#quiet + 1] = line end)
+check("list printed", #quiet > 0, true)
+quest:Reset()
+check("reset gives theirs back", qtheirs.sell, true)
+check("reset forgets", quest:Mine("quest.autoAccept"), false)
+
+-- a value an old version saved bare is given back; a failed restore keeps the mark
+local raw = { sell = false }
+qdb.choices, qtheirs = {}, raw
+qdb.marks = nil
+local marks = { ["vendor.autoSell@ElvUI"] = true }
+quest.byId["vendor.autoSell@ElvUI"].marks = function() return marks end
+quest:Apply()
+check("bare mark given back", raw.sell, true)
+check("bare mark dropped", next(marks), nil)
+local elvRule = quest.byId["vendor.autoSell@ElvUI"]
+local restore = elvRule.restore
+elvRule.restore = function() error("boom") end
+marks["vendor.autoSell@ElvUI"] = { monra = true, value = true }
+quest:Apply()
+check("failed restore keeps the mark", marks["vendor.autoSell@ElvUI"] ~= nil, true)
+elvRule.restore = restore
+quest:Apply()
+
+-- a sibling takes the feature over: our pick lets their setting go
+qdb.choices = { ["vendor.autoSell@ElvUI"] = "us" }
+quest:Apply()
+check("off for us", raw.sell, false)
+sells = true
+quest:Apply()
+check("settled: given back", raw.sell, true)
+sells = false
+
+-- our copy off: a pick of us no longer holds theirs off; reset turns our setting on again
+db = { choices = {} }
+loaded.ElvUI, theirs.sell, ours.autoSell = true, true, true
+bags:Choose(elv, "us")
+ours.autoSell = false
+bags:Apply()
+check("ours off: theirs back", theirs.sell, true)
+bags:Choose(elv, "them")
+bags:Reset()
+check("reset turns ours on", ours.autoSell, true)
+
+-- answers of an old version are moved once
+local moved = 0
+local old = { saved = {} }
+local m = E:New({ folder = "X", title = "X", store = function() return old.saved end,
+    migrate = function(store) moved = moved + 1 store.choices = { a = "us" } end })
+m:Store()
+m:Store()
+check("migrated once", moved, 1)

@@ -5,6 +5,7 @@ Monra - Quest Buddy, Monra - Who Won That and Monra - EasyBags.
 
 ## What it does
 
+- Adds a **Monra Addons** button to the Esc menu: one window with all your Monra addons and their settings.
 - Ships the lowest current auction price of every item for **EU and US**, for each faction and ruleset
   (Normal, PvP, RP, RP-PvP), including items with random suffixes.
 - The data is refreshed **twice a day**. Keep the addon updated to keep the prices fresh. Prices older than

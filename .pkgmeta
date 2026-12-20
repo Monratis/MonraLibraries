@@ -11,6 +11,7 @@ ignore:
   - ".gitignore"
   - ".pkgmeta"
   - "tests"
+  - "build.ps1"
   - "tools"
   - "logo.png"
   - "CURSEFORGE.md"

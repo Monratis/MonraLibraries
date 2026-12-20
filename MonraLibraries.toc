@@ -1,13 +1,18 @@
 ## Interface: 16001
 ## Title: Monra - Libraries
-## Notes: Shared data and tools for Monratis' addons: auction house prices updated twice a day. /mlib
+## Category: Monra Addons
+## Notes: Shared framework for Monra addons: one hub in the Esc menu and auction house prices updated twice a day. /mlib
 ## Author: Monratis
-## Version: 1.0.1
+## Version: 1.1.0
+## SavedVariables: MonraLibrariesDB
 ## X-Curse-Project-ID: 1889334
 ## IconTexture: Interface/AddOns/MonraLibraries/icon.tga
 ## X-License: MIT
 
 Libs\MonraConflictCenter.lua
+Libs\MonraConflicts.lua
+Libs\HubSettings.lua
+Libs\Hub.lua
 Libs\AHData.lua
 Data\AHData.lua
 Core.lua
