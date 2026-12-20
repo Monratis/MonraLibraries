@@ -1,4 +1,4 @@
--- Monra - Libraries: /mau says which auction house data is in use, /mau <item link> what the item costs there.
+-- Monra - Libraries: /mlib says which auction house data is in use, /mlib <item link> what the item costs there.
 local function money(copper)
     return ("%dg %ds %dc"):format(math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100)
 end
@@ -7,8 +7,8 @@ local function say(text)
     print("|cff66ccffMonra - Libraries:|r " .. text)
 end
 
-SLASH_MONRAADDONUTILITY1 = "/mau"
-SlashCmdList.MONRAADDONUTILITY = function(message)
+SLASH_MONRALIBRARIES1, SLASH_MONRALIBRARIES2 = "/mlib", "/mau"
+SlashCmdList.MONRALIBRARIES = function(message)
     local prices, at = MonraAHData.Prices()
     if not prices then
         say("no auction data for your realm (house " .. tostring(MonraAHData.House()) .. "), or older than 14 days.")

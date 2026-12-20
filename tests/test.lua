@@ -43,7 +43,7 @@ check("unsupported region", lib.Price(123), nil)
 region = 3
 now = now + 15 * 86400
 check("too old", lib.Price(123), nil)
-SlashCmdList.MONRAADDONUTILITY("")
+SlashCmdList.MONRALIBRARIES("")
 
 -- a generated data file parses and answers
 if arg[1] then

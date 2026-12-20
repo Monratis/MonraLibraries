@@ -1,10 +1,10 @@
 ## Interface: 16001
 ## Title: Monra - Libraries
-## Notes: Shared data and tools for Monratis' addons: auction house prices updated twice a day. /mau
+## Notes: Shared data and tools for Monratis' addons: auction house prices updated twice a day. /mlib
 ## Author: Monratis
 ## Version: 1.0.0
 ## X-Curse-Project-ID: 1889334
-## IconTexture: Interface/AddOns/MonraAddonUtility/icon.tga
+## IconTexture: Interface/AddOns/MonraLibraries/icon.tga
 ## X-License: MIT
 
 Libs\MonraConflictCenter.lua

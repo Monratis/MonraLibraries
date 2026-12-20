@@ -52,7 +52,7 @@ jobs:
       - name: Tag this data release
         id: tag
         run: |
-          VERSION=$(sed -n 's/^## Version:[[:space:]]*//p' MonraAddonUtility.toc | tr -d '\r')
+          VERSION=$(sed -n 's/^## Version:[[:space:]]*//p' MonraLibraries.toc | tr -d '\r')
           STAMP=$(date -u +%Y%m%d%H%M)
           TAG="v$VERSION-$STAMP"
           printf '## %s-%s\n\n- Auction house prices updated (%s UTC).\n\n' "$VERSION" "$STAMP" "$(date -u '+%Y-%m-%d %H:%M')" | cat - CHANGELOG.md > CHANGELOG.new

@@ -5,7 +5,7 @@ Shared data and tools for Monratis' WoW Forever addons (Monra - Quest Buddy, Mon
 - **Auction house prices** for EU and US, every faction and ruleset, published twice a day. Keep the addon
   updated to keep the prices fresh; data older than 14 days is ignored.
 - The shared **"Who does what"** window of those addons.
-- `/mau` shows which data is in use, `/mau [item link]` the price of an item.
+- `/mlib` shows which data is in use, `/mlib [item link]` the price of an item.
 
 Auction data is provided by **Blizzard Entertainment** through its Game Data API. This addon is not affiliated with
 or endorsed by Blizzard Entertainment.

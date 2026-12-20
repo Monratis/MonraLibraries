@@ -16,8 +16,8 @@ Monra - Quest Buddy, Monra - Who Won That and Monra - EasyBags.
 
 | Command | What it shows |
 |---|---|
-| `/mau` | which auction house data is in use and how old it is |
-| `/mau [shift-click an item]` | the price of that item |
+| `/mlib` | which auction house data is in use and how old it is |
+| `/mlib [shift-click an item]` | the price of that item |
 
 ## Who uses the data
 
