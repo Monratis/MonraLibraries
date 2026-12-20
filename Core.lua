@@ -7,7 +7,7 @@ local function say(text)
     print("|cff66ccffMonra - Libraries:|r " .. text)
 end
 
-SLASH_MONRALIBRARIES1, SLASH_MONRALIBRARIES2 = "/mlib", "/mau"
+SLASH_MONRALIBRARIES1 = "/mlib"
 SlashCmdList.MONRALIBRARIES = function(message)
     local prices, at = MonraAHData.Prices()
     if not prices then

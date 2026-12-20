@@ -2,7 +2,7 @@
 ## Title: Monra - Libraries
 ## Notes: Shared data and tools for Monratis' addons: auction house prices updated twice a day. /mlib
 ## Author: Monratis
-## Version: 1.0.0
+## Version: 1.0.1
 ## X-Curse-Project-ID: 1889334
 ## IconTexture: Interface/AddOns/MonraLibraries/icon.tga
 ## X-License: MIT
