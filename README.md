@@ -20,6 +20,6 @@ end
 
 ## Publishing
 
-`.github/workflows/publish.yml` runs twice a day (2:07 and 14:07, Warsaw time). It needs the secrets `BLIZZARD_CLIENT_ID`,
+`.github/workflows/publish.yml` runs twice a day (19:30 Warsaw time and 19:30 New York time, half an hour before prime time). It needs the secrets `BLIZZARD_CLIENT_ID`,
 `BLIZZARD_CLIENT_SECRET` and `CF_API_KEY`, the `## X-Curse-Project-ID` line in the `.toc`, and the repository
 variable `PUBLISH` set to `true` for the scheduled runs to publish.
