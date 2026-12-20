@@ -6,7 +6,6 @@
 ## X-Curse-Project-ID: 1889334
 ## IconTexture: Interface/AddOns/MonraAddonUtility/icon.tga
 ## X-License: MIT
-## X-Website: https://github.com/Monratis/MonraAddonUtility
 
 Libs\MonraConflictCenter.lua
 Libs\AHData.lua
