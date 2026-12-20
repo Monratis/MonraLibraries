@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: Monra Addon Utility
+## Notes: Shared data and tools for Monratis' addons: auction house prices updated several times a day. /mau
+## Author: Monratis
+## Version: 1.0.0
+## IconTexture: Interface/AddOns/MonraAddonUtility/icon.tga
+## X-License: MIT
+## X-Website: https://github.com/Monratis/MonraAddonUtility
+
+Libs\MonraConflictCenter.lua
+Libs\AHData.lua
+Data\AHData.lua
+Core.lua

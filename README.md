@@ -1,0 +1,25 @@
+# Monra Addon Utility
+
+Shared data and tools for Monratis' WoW Forever addons (Quest Tracker Pro, Who Won That, Monra Bag System).
+
+- **Auction house prices** for EU and US, every faction and ruleset, published several times a day. Keep the addon
+  updated to keep the prices fresh; data older than 14 days is ignored.
+- The shared **"Who does what"** window of those addons.
+- `/mau` shows which data is in use, `/mau [item link]` the price of an item.
+
+Auction data is provided by **Blizzard Entertainment** through its Game Data API. This addon is not affiliated with
+or endorsed by Blizzard Entertainment.
+
+## For addon authors
+
+```lua
+if MonraAHData then
+    local copper, fetchedAt = MonraAHData.Price(itemLink) -- per piece, or nil
+end
+```
+
+## Publishing
+
+`.github/workflows/publish.yml` runs every 5 hours. It needs the secrets `BLIZZARD_CLIENT_ID`,
+`BLIZZARD_CLIENT_SECRET` and `CF_API_KEY`, the `## X-Curse-Project-ID` line in the `.toc`, and the repository
+variable `PUBLISH` set to `true` for the scheduled runs to publish.
