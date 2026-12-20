@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Monra Addon Utility
-## Notes: Shared data and tools for Monratis' addons: auction house prices updated several times a day. /mau
+## Notes: Shared data and tools for Monratis' addons: auction house prices updated twice a day. /mau
 ## Author: Monratis
 ## Version: 1.0.0
 ## X-Curse-Project-ID: 1889334

@@ -1,0 +1,46 @@
+# Monra Addon Utility
+
+**Auction house prices for WoW Forever, delivered with your addon updates.** A small data and library addon used by
+Quest Tracker Pro, Who Won That and Monra Bag System.
+
+## What it does
+
+- Ships the lowest current auction price of every item for **EU and US**, for each faction and ruleset
+  (Normal, PvP, RP, RP-PvP), including items with random suffixes.
+- The data is refreshed **twice a day**. Keep the addon updated to keep the prices fresh. Prices older than
+  14 days are ignored.
+- Provides the shared "Who does what" window, where Monratis' addons let you pick which one handles a feature.
+- Works out of the box: no settings and no scanning needed.
+
+## In game
+
+| Command | What it shows |
+|---|---|
+| `/mau` | which auction house data is in use and how old it is |
+| `/mau [shift-click an item]` | the price of that item |
+
+## Who uses the data
+
+- **Quest Tracker Pro**: finds gear upgrades on the auction house before you have scanned it yourself.
+- **Who Won That**: values loot when no price addon knows the item.
+- **Monra Bag System**: values your bags.
+
+Your own scans and price addons always come first.
+
+## Good to know
+
+- The addon does not automate anything, does not buy or sell, and does not send or collect any data about you.
+- Free, MIT license. No paid features.
+
+## For addon authors
+
+```lua
+if MonraAHData then
+    local copper, fetchedAt = MonraAHData.Price(itemLink) -- per piece, or nil
+end
+```
+
+## Data source
+
+Auction data is provided by **Blizzard Entertainment** through its official Game Data API. This addon is not
+affiliated with or endorsed by Blizzard Entertainment.

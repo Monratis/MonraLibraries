@@ -13,3 +13,4 @@ ignore:
   - "tests"
   - "tools"
   - "logo.png"
+  - "CURSEFORGE.md"
