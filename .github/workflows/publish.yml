@@ -8,10 +8,10 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    # half an hour before prime time: 20:00 in central Europe and 20:00 US Eastern
-    - cron: '30 19 * * *'
+    # an hour before prime time: 20:00 in central Europe and 20:00 US Eastern
+    - cron: '0 19 * * *'
       timezone: 'Europe/Warsaw'
-    - cron: '30 19 * * *'
+    - cron: '0 19 * * *'
       timezone: 'America/New_York'
 
 concurrency:
