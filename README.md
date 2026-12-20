@@ -1,6 +1,6 @@
-# Monra Addon Utility
+# Monra - Libraries
 
-Shared data and tools for Monratis' WoW Forever addons (Quest Tracker Pro, Who Won That, Monra Bag System).
+Shared data and tools for Monratis' WoW Forever addons (Monra - Quest Buddy, Monra - Who Won That, Monra - EasyBags).
 
 - **Auction house prices** for EU and US, every faction and ruleset, published twice a day. Keep the addon
   updated to keep the prices fresh; data older than 14 days is ignored.

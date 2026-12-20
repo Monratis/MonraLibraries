@@ -1,10 +1,10 @@
--- Monra Addon Utility: /mau says which auction house data is in use, /mau <item link> what the item costs there.
+-- Monra - Libraries: /mau says which auction house data is in use, /mau <item link> what the item costs there.
 local function money(copper)
     return ("%dg %ds %dc"):format(math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100)
 end
 
 local function say(text)
-    print("|cff66ccffMonra Addon Utility:|r " .. text)
+    print("|cff66ccffMonra - Libraries:|r " .. text)
 end
 
 SLASH_MONRAADDONUTILITY1 = "/mau"
