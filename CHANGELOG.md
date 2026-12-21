@@ -1,3 +1,7 @@
+## 1.1.1
+
+- Monra addons that scan the auction house can hand their prices over (`MonraAHData.Submit`): they are kept between sessions, answered by `MonraAHData.Price` when newer than the published data, and written to Auctionator's database, so SkillUp and other addons that read Auctionator see them. `/mlib auctionator off` stops the last part.
+
 ## 1.1.0
 
 - Hub first page: bigger art, readable descriptions, clickable tiles, the slash command under the name, and a card with the price age and "who does what" in the empty place.

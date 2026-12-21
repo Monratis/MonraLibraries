@@ -152,6 +152,37 @@ do
     check("page reset", saved.on, false)
 end
 
+-- an addon's own scan: newer than the published data it wins, the rest comes from the published data, Auctionator is fed
+do
+    region, faction, rules = 3, "Alliance", {}
+    now = 1000000
+    GetRealmName = function() return "Realm" end
+    local set = {}
+    Auctionator = { Database = { SetPrice = function(_, key, price) set[key] = price end } }
+    local frames = {}
+    CreateFrame = function()
+        local f = { SetScript = function(self, _, fn) self.fn = fn end }
+        frames[#frames + 1] = f
+        return f
+    end
+    check("rejects junk", lib.Submit("x", 1), false)
+    check("submit", lib.Submit({ ["123"] = 450, ["77"] = 5, ["9+2+7"] = 41 }, now + 100), true)
+    check("scan is newer", select(2, lib.Prices()), now + 100)
+    check("scan price wins", lib.Price(123), 450)
+    check("published fills the gaps", lib.Price("item:123::::::::20::::1:12754:"), 900)
+    check("saved between sessions", MonraLibrariesDB.live["Realm-111"].prices["77"], 5)
+    frames[#frames].fn(frames[#frames])
+    check("fed to Auctionator", set["123"] == 450 and set["77"] == 5, true)
+    check("variants are not fed", set["9+2+7"], nil)
+    check("older scan loses", (function() lib.Load("eu", now + 500, { [111] = "123:600" }) return lib.Price(123) end)(), 600)
+    MonraLibrariesDB.feedAuctionator = false
+    set = {}
+    lib.Submit({ ["5"] = 1 }, now + 900)
+    check("can be turned off", #frames == 1 or frames[#frames].fn == nil or next(set) == nil, true)
+    now = now + 15 * 86400
+    check("old scan is dropped", lib.Price(5), nil)
+end
+
 -- a generated data file parses and answers
 if arg[1] then
     now = os.time()

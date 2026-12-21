@@ -19,6 +19,15 @@ if MonraAHData then
 end
 ```
 
+```lua
+-- an addon that scans the auction house hands its prices over (key -> copper, "123" or "123+12754"):
+if MonraAHData and MonraAHData.Submit then pcall(MonraAHData.Submit, prices, time()) end
+```
+
+The library stores the scan, answers `Price` with it when it is newer than the published data, and writes plain
+items into Auctionator's database (`/mlib auctionator off` stops that). It never scans the auction house itself and
+never pretends to be another addon. Who does what across addons: `INTEGRATION_CONTRACT.md` ("Auction prices").
+
 ## Publishing
 
 `.github/workflows/publish.yml` runs twice a day (19:00 Warsaw time and 19:00 New York time, an hour before prime time). It needs the secrets `BLIZZARD_CLIENT_ID`,

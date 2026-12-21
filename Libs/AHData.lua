@@ -3,6 +3,7 @@
 --   local copper, at = MonraAHData.Price(linkOrItemID)  -- per piece and when it was fetched, or nil
 --   local prices, at = MonraAHData.Prices()             -- key -> copper of the player's house, or nil
 -- Keys: "123" is an item without bonus IDs, "123+12754" one with them (random suffixes).
+--   MonraAHData.Submit(prices, at)                      -- an addon's own fresh scan of this realm (see below)
 -- Data older than MAX_AGE answers nothing. A house is unpacked only when it is first asked for.
 local lib = MonraAHData or {}
 MonraAHData = lib
@@ -45,7 +46,7 @@ function lib.House()
     return ids[side]
 end
 
-function lib.Prices()
+local function published()
     local data = loaded[myRegion() or ""]
     if not data or time() - data.at > MAX_AGE then return nil end
     local packed = data.houses[lib.House() or 0]
@@ -55,6 +56,80 @@ function lib.Prices()
         for key, price in packed:gmatch("([%d%+]+):(%d+)") do unpacked[key] = tonumber(price) end
     end
     return unpacked, data.at
+end
+
+-- A scan of the player's own realm and faction (made at the auction house by an addon, saved between sessions).
+local function liveKey()
+    local house = lib.House()
+    return house and ((GetRealmName and GetRealmName() or "?") .. "-" .. house) or nil
+end
+
+local function live()
+    local all, key = MonraLibrariesDB and MonraLibrariesDB.live, liveKey()
+    local mine = all and key and all[key]
+    if type(mine) ~= "table" or type(mine.prices) ~= "table" or type(mine.at) ~= "number" then return nil end
+    if time() - mine.at > MAX_AGE then return nil end
+    return mine
+end
+
+local merged, mergedLive, mergedFrom -- the scan over the published data, made once per pair
+
+-- The cheapest prices of the player's house and their age: the player's own scan when it is newer than the published
+-- data (what it did not see is taken from the published data), else the published data.
+function lib.Prices()
+    local base, at = published()
+    local mine = live()
+    if not mine or (at and mine.at <= at) then return base, at end
+    if not base then return mine.prices, mine.at end
+    if mergedLive ~= mine or mergedFrom ~= base then
+        merged = setmetatable({}, { __index = base })
+        for key, price in pairs(mine.prices) do merged[key] = price end
+        mergedLive, mergedFrom = mine, base
+    end
+    return merged, mine.at
+end
+
+-- Auctionator's database takes our prices too, a slice per frame: whatever reads Auctionator's prices (SkillUp, ...)
+-- then sees them. Only plain items (no bonus IDs), the key it uses; off with /mlib auctionator off.
+local feeding
+local function feed(prices)
+    local db = Auctionator and Auctionator.Database
+    if not (db and db.SetPrice and CreateFrame) then return end
+    if MonraLibrariesDB and MonraLibrariesDB.feedAuctionator == false then return end
+    local ids = {}
+    for key in pairs(prices) do
+        if not key:find("+", 1, true) then ids[#ids + 1] = key end
+    end
+    feeding = feeding or CreateFrame("Frame")
+    local i = 1
+    feeding:SetScript("OnUpdate", function(self)
+        local started = debugprofilestop and debugprofilestop() or 0
+        while i <= #ids do
+            local key = ids[i]
+            -- (the scan was made a moment ago: it is the freshest word on the price)
+            pcall(db.SetPrice, db, key, prices[key])
+            i = i + 1
+            if i % 100 == 0 and debugprofilestop and debugprofilestop() - started >= 4 then return end
+        end
+        self:SetScript("OnUpdate", nil)
+    end)
+end
+
+-- An addon's own scan: key -> copper (the keys of Prices), made at `at`. It is kept (a few days), answered by Prices
+-- when newer than the published data, and handed to Auctionator's database.
+function lib.Submit(prices, at)
+    if type(prices) ~= "table" or type(at) ~= "number" then return false end
+    local key = liveKey()
+    if not key or next(prices) == nil then return false end
+    MonraLibrariesDB = MonraLibrariesDB or {}
+    MonraLibrariesDB.live = MonraLibrariesDB.live or {}
+    local all = MonraLibrariesDB.live
+    for name, old in pairs(all) do
+        if type(old) ~= "table" or time() - (old.at or 0) > MAX_AGE then all[name] = nil end
+    end
+    all[key] = { at = at, prices = prices }
+    feed(prices)
+    return true
 end
 
 -- The bonus IDs of an item link, sorted.
