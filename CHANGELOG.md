@@ -1,3 +1,7 @@
+## 1.1.0-202612210418
+
+- Auction house prices updated (2026-12-21 04:18 UTC).
+
 ## 1.1.0
 
 - Hub first page: bigger art, readable descriptions, clickable tiles, the slash command under the name, and a card with the price age and "who does what" in the empty place.
