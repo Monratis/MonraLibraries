@@ -1,3 +1,7 @@
+## 1.1.1-202612211503
+
+- Auction house prices updated (2026-12-21 15:03 UTC).
+
 ## 1.1.1
 
 - Monra addons that scan the auction house can hand their prices over (`MonraAHData.Submit`): they are kept between sessions, answered by `MonraAHData.Price` when newer than the published data, and written to Auctionator's database, so SkillUp and other addons that read Auctionator see them. `/mlib auctionator off` stops the last part.
