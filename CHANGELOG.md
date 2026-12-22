@@ -1,3 +1,9 @@
+## 1.4.0
+
+- A new player sees the Monra addons' setup guides one at a time, not on top of each other.
+- Controller: a panel or pop-up can have its use-item or cast button pressed with the pad, once you hand it the pad (the shared helper's `secureButton` option).
+- Controller: the game menu, the game's questions, ready checks and guild invites keep the controller even after you handed the pad to a panel.
+
 ## 1.3.1
 
 - Conflict window: logging in or reloading in combat no longer stops its checks for the rest of the session; "Ask again" turns our own addon back on in every case; answers are remembered when no other Monra addon is installed; all languages have the newer texts.

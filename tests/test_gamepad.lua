@@ -367,6 +367,76 @@ do
     check("a card is its own widget", #gp.Collect(card, true), 1)
 end
 
+-- A secure button cannot be clicked by an addon: while a panel has the pad its button is bound to it
+do
+    clearGlobals()
+    gp._ResetForTest()
+    _G.Enum = { InputDeviceInterfaceType = { Mkb = 0, Gamepad = 1 } }
+    _G.C_InputInterfaceStyle = { GetCurrentStyle = function() return 1 end }
+    local combat, bindings, frames = false, {}, {}
+    _G.InCombatLockdown = function() return combat end
+    _G.SetOverrideBindingClick = function(owner, _, key, name) bindings[owner] = key .. ":" .. name end
+    _G.ClearOverrideBindings = function(owner) bindings[owner] = nil end
+    _G.CreateFrame = function()
+        local f = { scripts = {}, shown = true }
+        frames[#frames + 1] = f
+        return setmetatable(f, { __index = function(_, key)
+            if key == "CreateTexture" or key == "CreateFontString" then return function() return _G.CreateFrame() end end
+            if key == "IsShown" or key == "IsVisible" then return function(self) return self.shown end end
+            if key == "SetScript" or key == "HookScript" then return function(self, n, fn) self.scripts[n] = fn end end
+            return function() end
+        end })
+    end
+    local function bound() local _, v = next(bindings) return v end
+
+    local panel = _G.CreateFrame()
+    local use = { IsShown = function(self) return self.shown end, GetName = function() return "UseIt" end, shown = true }
+    local nav = gp.AttachNav(panel, { beside = true, hint = false, secureButton = function() return use end })
+    check("not before the pad is handed over", bound(), nil)
+    check("a panel with only a secure button takes the pad", gp.PassPad(), true)
+    check("bound to A", bound(), "PAD1:UseIt")
+    check("A goes on to the binding", nav.HandleButton("PAD1"), false)
+    local function tick()
+        for _, f in ipairs(frames) do
+            if f.scripts.OnUpdate then f.scripts.OnUpdate(f, 0.1) end
+        end
+    end
+    use.shown = false
+    tick()
+    check("hidden button is let go", bound(), nil)
+    use.shown = true
+    tick()
+    check("and taken again when it is back", bound(), "PAD1:UseIt")
+    _G.GameMenuFrame = { IsShown = function() return true end }
+    tick()
+    check("A is the game menu's", bound(), nil)
+    check("and so is the rest of the pad", nav.HandleButton("PAD2"), false)
+    _G.GameMenuFrame = nil
+    for _, name in ipairs({ "StaticPopup3", "ReadyCheckFrame", "GuildInviteFrame" }) do
+        _G[name] = { IsShown = function() return true end }
+        tick()
+        check("A is " .. name .. "'s", bound(), nil)
+        check("B too: " .. name, nav.HandleButton("PAD2"), false)
+        _G[name] = nil
+    end
+    tick()
+    for _, f in ipairs(frames) do
+        if f.scripts.OnEvent then f.scripts.OnEvent(f, "PLAYER_REGEN_DISABLED") end
+    end
+    check("let go as a fight starts", bound(), nil)
+    for _, f in ipairs(frames) do
+        if f.scripts.OnEvent then f.scripts.OnEvent(f, "PLAYER_REGEN_ENABLED") end
+    end
+    check("bound again after it", bound(), "PAD1:UseIt")
+    nav.HandleButton("PAD2")
+    check("B gives the pad and the button back", bound(), nil)
+    gp.PassPad()
+    panel.scripts.OnHide(panel)
+    check("closing the panel lets go", bound(), nil)
+    nav.Destroy()
+    _G.InCombatLockdown, _G.SetOverrideBindingClick, _G.ClearOverrideBindings = nil, nil, nil
+end
+
 if failed > 0 then
     print("FAILURES: " .. failed)
     os.exit(1)

@@ -354,11 +354,24 @@ local function ClickWidget(widget)
     end
 end
 
+-- The game menu and the game's questions are answered with the pad, whatever of ours has it.
+local ASKING = { "GameMenuFrame", "StaticPopup1", "StaticPopup2", "StaticPopup3", "StaticPopup4",
+    "ReadyCheckFrame", "GuildInviteFrame" }
+local function GameAsks(frame)
+    for _, name in ipairs(ASKING) do
+        local window = _G[name]
+        if window and window ~= frame and window.IsShown and window:IsShown() then return true end
+    end
+    return false
+end
+
 -- True while one of the game's own menus or panels has the controller: ours must not take its buttons.
-local function GameHasController(frame)
+-- handed: the player passed the pad to a panel of ours, so another window of the game having it does not count;
+-- the game menu and its questions still do.
+local function GameHasController(frame, handed)
     local ok, taken = pcall(function()
-        local menu = _G.GameMenuFrame
-        if menu and menu ~= frame and menu:IsShown() then return true end
+        if GameAsks(frame) then return true end
+        if handed then return false end
         local controls = _G.GamepadMode and _G.GamepadMode.FrameControlsManager
         if not (controls and controls.isUIFocused) then return false end
         local active = controls:GetActiveFrame()
@@ -609,6 +622,10 @@ local DPAD = { PADDUP = true, PADDDOWN = true, PADDLEFT = true, PADDRIGHT = true
 --   beside -> true, or function() -> boolean: a pop-up, a HUD panel or a panel next to a window of the game. It
 --     takes the pad only after G.PassPad; B then hands it back (and runs onCancel first, when given).
 --     hint = false leaves out the line under it that says how (a panel that is always on screen).
+--   secureButton -> only with beside: function() -> a named secure button (use an item, cast a spell) or nil. An
+--     addon cannot click one, so while the panel has the pad its button is bound to it: the press is the player's.
+--     secureKey -> that pad button, "PAD1" by default. The button may come and go while the panel has the pad; it
+--     is let go while the game menu or one of the game's questions is open.
 -- While the window is open it takes only the buttons it uses; the rest still reach the game. In combat it
 -- takes none, so the controller always fights.
 --   ringColor -> optional { r, g, b }
@@ -640,6 +657,36 @@ function G.AttachNav(frame, opts)
         and G.CreatePromptBar(frame, { { key = "/mlib pad", label = "Use with the pad" } },
         { height = 20, below = true })
     local focused, hovered -- auto: the widget that has the focus, and the one showing its tooltip
+    local helper = type(_G.CreateFrame) == "function" and _G.CreateFrame("Frame") or nil
+    local secureKey = opts.secureKey or "PAD1"
+    local bound -- the secure button's name while secureKey is bound to it
+    local watch = opts.secureButton and type(_G.CreateFrame) == "function" and _G.CreateFrame("Frame") or nil
+
+    -- The secure button, when there is one to press now.
+    local function SecureButton()
+        if type(opts.secureButton) ~= "function" or not entry.isBeside() then return nil end
+        local ok, button = pcall(opts.secureButton)
+        if not ok or type(button) ~= "table" or Call(button, "IsShown") == false then return nil end
+        return Call(button, "GetName") and button or nil
+    end
+
+    -- Bindings cannot change in combat; PLAYER_REGEN_DISABLED is the last moment to give the button back.
+    local function BindSecure()
+        if not (helper and _G.SetOverrideBindingClick and _G.ClearOverrideBindings) then return end
+        if type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() then return end
+        local button = alive and not fighting and holder == entry and G.IsGamepadStyle()
+            and (type(frame.IsShown) ~= "function" or frame:IsShown()) and not GameAsks(frame) and SecureButton()
+        local name = button and button:GetName() or nil
+        if name == bound then return end
+        _G.ClearOverrideBindings(helper)
+        bound = name
+        if name then _G.SetOverrideBindingClick(helper, true, secureKey, name) end
+    end
+
+    -- While the panel has the pad its button comes and goes by itself: look at it every frame, and only then.
+    local function WatchSecure()
+        if watch then watch:SetScript("OnUpdate", holder == entry and BindSecure or nil) end
+    end
 
     local function Hover(widget)
         if hovered == widget then return end
@@ -722,6 +769,8 @@ function G.AttachNav(frame, opts)
             opts.promptBar:SetShown(isPad and not Waiting())
         end
         if hint then hint:SetShown(isPad and entry.isBeside() and holder ~= entry) end
+        BindSecure()
+        WatchSecure()
         if isPad and shown then
             ApplyFocus()
         else
@@ -735,10 +784,11 @@ function G.AttachNav(frame, opts)
         if beside and holder ~= entry then return false end
         -- handed over by the player, the pad is ours (and a list opened from that panel's) even while a window of
         -- the game is open
-        if not holder and GameHasController(frame) then
+        if GameHasController(frame, holder ~= nil) then
             HideRing()
             return false
         end
+        if button == secureKey and bound then return false end -- the binding presses the secure button
         local items = GetVisibleItems()
         local cur = items[focusIdx]
 
@@ -832,7 +882,6 @@ function G.AttachNav(frame, opts)
         return false
     end
 
-    local helper = type(_G.CreateFrame) == "function" and _G.CreateFrame("Frame") or nil
     local held, wait
     local function StopRepeat()
         held = nil
@@ -890,6 +939,8 @@ function G.AttachNav(frame, opts)
         pcall(frame.HookScript, frame, "OnHide", function()
             StopRepeat()
             if holder == entry then holder = nil end
+            BindSecure()
+            WatchSecure()
             SafeSetPadEnabled(frame, false)
             HideRing()
         end)
@@ -900,7 +951,7 @@ function G.AttachNav(frame, opts)
     end
 
     entry.refresh = Refresh
-    function entry.hasItems() return #GetVisibleItems() > 0 end
+    function entry.hasItems() return #GetVisibleItems() > 0 or SecureButton() ~= nil end
     if opts.beside then besides[#besides + 1] = entry end
 
     local unsub = G.OnStyleChanged(Refresh)
@@ -921,6 +972,8 @@ function G.AttachNav(frame, opts)
         Destroy = function()
             alive = false
             if holder == entry then holder = nil end
+            BindSecure()
+            WatchSecure()
             for i = #besides, 1, -1 do
                 if besides[i] == entry then table.remove(besides, i) end
             end

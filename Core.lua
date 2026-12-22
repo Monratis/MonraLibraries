@@ -52,6 +52,16 @@ SlashCmdList.MONRALIBRARIES = function(message)
         MonraAHData.House(), count, (time() - at) / 3600, source))
 end
 
+-- True while a Monra addon's setup guide is on screen: the others wait, so a new player sees one at a time.
+local GUIDES = { "WhoWonThatSetup", "QuestTrackerProSetup", "MonraBagSetup" }
+function MonraGuideOpen()
+    for _, name in ipairs(GUIDES) do
+        local window = _G[name]
+        if window and window:IsShown() then return true end
+    end
+    return false
+end
+
 -- Where the conflict window keeps what it asked (per character), when no addon lends a table of its own.
 if MonraConflictCenter and MonraConflictCenter.Register then
     MonraConflictCenter:Register({

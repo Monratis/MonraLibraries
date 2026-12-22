@@ -316,5 +316,10 @@ do
     check("ask again turns ours back on", table.concat(calls, ", "), "off Ours, on Ours")
 end
 
+check("no guide open", MonraGuideOpen(), false)
+WhoWonThatSetup = { IsShown = function() return true end }
+check("another addon's guide is open", MonraGuideOpen(), true)
+WhoWonThatSetup = nil
+
 print(failed == 0 and "All tests passed." or (failed .. " failed"))
 os.exit(failed == 0 and 0 or 1)
