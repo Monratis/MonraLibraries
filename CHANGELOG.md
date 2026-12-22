@@ -1,3 +1,7 @@
+## 1.3.1-202612221425
+
+- Auction house prices updated (2026-12-22 14:25 UTC).
+
 ## 1.3.1
 
 - Conflict window: logging in or reloading in combat no longer stops its checks for the rest of the session; "Ask again" turns our own addon back on in every case; answers are remembered when no other Monra addon is installed; all languages have the newer texts.
