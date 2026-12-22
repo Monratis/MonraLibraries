@@ -1,3 +1,7 @@
+## 1.2.0-202612220741
+
+- Auction house prices updated (2026-12-22 07:41 UTC).
+
 ## 1.2.0
 
 - Controller support (new): the hub and the conflict window can be driven with a gamepad, and the Monra addons get a shared helper for it (`/mlib gamepad` shows what is detected).
