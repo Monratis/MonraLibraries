@@ -18,6 +18,9 @@ import urllib.request
 REGIONS = ("eu", "us")
 MIN_ITEMS = 1000  # fewer keys in a whole region: the answer is broken, nothing may be published
 TRIES = 4
+# the faction houses of Normal, PvP, RP and RP-PvP always have auctions: one of them (nearly) empty is a broken answer
+REQUIRED_HOUSES = (110, 111, 113, 114, 119, 120, 123, 124)
+MIN_HOUSE_ITEMS = 100
 
 
 def request(url, headers, data=None):
@@ -81,6 +84,11 @@ def region_houses(region, headers, get=request):
     return {number: prices for number, prices in houses.items() if prices}
 
 
+def broken_houses(houses):
+    """The required houses that came back missing or nearly empty."""
+    return [number for number in REQUIRED_HOUSES if len(houses.get(number, ())) < MIN_HOUSE_ITEMS]
+
+
 def lua(regions, at):
     out = ["-- Auction house prices from Blizzard Entertainment's Game Data API. Generated, do not edit.",
            "local lib = MonraAHData", "if not lib then return end"]
@@ -102,6 +110,9 @@ def main(path):
         total = sum(len(prices) for prices in houses.values())
         if total < MIN_ITEMS:
             sys.exit(f"{region}: only {total} prices, not publishing")
+        broken = broken_houses(houses)
+        if broken:
+            sys.exit(f"{region}: houses {broken} missing or nearly empty, not publishing")
         regions[region] = houses
     text = lua(regions, at)
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)

@@ -255,6 +255,18 @@ local function plain(value)
     return (tostring(value or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("\n+", " "))
 end
 
+-- A change of a setting that needs a reload (row.reload, or the word in its description) brings up the button.
+local function noteReload(row, before)
+    if row.setting:GetValue() == before then return end
+    if row.reload or plain(row.tooltip):lower():find("reload", 1, true) then Hub:NeedReload() end
+end
+
+local function change(row, value)
+    local before = row.setting:GetValue()
+    row.setting:SetValue(value)
+    noteReload(row, before)
+end
+
 -- one line of a page: the name on the left, the control on the right; what it does is in the tooltip
 local function cell(parent, row, width)
     local indent = row.applies and 36 or 14
@@ -325,7 +337,7 @@ end
 function BUILD.checkbox(parent, row, width)
     local f = cell(parent, row, width)
     local box, paint = toggle(f, function()
-        row.setting:SetValue(not row.setting:GetValue())
+        change(row, not row.setting:GetValue())
         Hub:Refresh()
     end)
     tooltip(box, row.name, row.tooltip)
@@ -358,7 +370,10 @@ function BUILD.module(parent, row, width)
     local count = text(head, "GameFontHighlightSmall", STYLE.dim)
     count:SetPoint("RIGHT", -8, 0)
     local box, paint = toggle(f, function()
+        local before = {}
+        for i, member in ipairs(row:Switches()) do before[i] = member.setting:GetValue() end
         row:SetOn(row:CountOn() == 0)
+        for i, member in ipairs(row:Switches()) do noteReload(member, before[i]) end
         Hub:Refresh()
     end)
     f.control, f.switch = head, box
@@ -382,10 +397,7 @@ function BUILD.dropdown(parent, row, width)
     local b
     b = button(f, "", 200, 26, function()
         Hub:ShowMenu(b, row.options(), row.setting:GetValue(), function(value)
-            if value ~= row.setting:GetValue() and plain(row.tooltip):lower():find("reload", 1, true) then
-                Hub:NeedReload()
-            end
-            row.setting:SetValue(value)
+            change(row, value)
             Hub:Refresh()
         end)
     end)
@@ -438,7 +450,7 @@ function BUILD.slider(parent, row, width)
         number:SetText(range.format and range.format(value) or tostring(value))
     end
     local slider = slide(f, range, function(value)
-        row.setting:SetValue(value)
+        change(row, value)
         show(value)
     end)
     slider:SetPoint("RIGHT", -62, 0)
@@ -532,7 +544,7 @@ function BUILD.picture(parent, row, width)
 
     local function pick(value)
         if value == row.setting:GetValue() then return end
-        row.setting:SetValue(value)
+        change(row, value)
         Hub:Refresh()
     end
 
@@ -990,15 +1002,17 @@ end
 
 function Hub:PriceLine(short)
     if not MonraAHData then return "" end
-    local prices, at = MonraAHData.Prices()
+    local prices, at, from = MonraAHData.Prices()
     if not prices then
         local none = "none for your realm, or older than 14 days. Update the addon."
         return short and "No prices: " .. none or "Auction prices: " .. none
     end
     local hours = math.floor((time() - at) / 3600 + 0.5)
     local age = hours < 1 and "under an hour ago" or hours == 1 and "1 hour ago" or (hours .. " hours ago")
-    if short then return "Updated " .. age .. "\nSource: Blizzard Entertainment" end
-    return "Auction prices from " .. age .. " (source: Blizzard Entertainment)."
+    local source = from == "scan" and "your own scan"
+        or from == "merged" and "your scan and Blizzard Entertainment" or "Blizzard Entertainment"
+    if short then return "Updated " .. age .. "\nSource: " .. source end
+    return "Auction prices from " .. age .. " (source: " .. source .. ")."
 end
 
 function Hub:Select(index) -- 0 is the first page
@@ -1065,16 +1079,19 @@ function Hub:Jump(result)
     self.pageOf[result.addon] = result.page
     self:Select(result.addon)
     local widget = self.page and self.page.widgets[result.row]
-    if widget and widget.row.module and not widget.row.module.open then
-        widget.row.module.open = true
+    if not widget then return end
+    -- a line that does not apply now: the nearest parent that does stands for it
+    local row = widget.row
+    while row.applies and not row.applies() and row.parent do row = row.parent end
+    if row.module and not row.module.open then
+        row.module.open = true
         self:Refresh()
     end
-    if widget and widget.row.applies and not widget.row.applies() then
-        for _, other in ipairs(self.page.widgets) do
-            if other.row == widget.row.parent then widget = other end
-        end
+    widget = nil
+    for _, other in ipairs(self.page.widgets) do
+        if other.row == row then widget = other end
     end
-    if not widget then return end
+    if not widget or (row.applies and not row.applies()) then return end
     local limit = math.max(0, self.page.frame:GetHeight() - (self.frame.scroll:GetHeight() or 0))
     self.frame.scroll:SetVerticalScroll(math.min(limit, math.max(0, widget.y - ROW)))
     self:PlaceThumb()
@@ -1170,7 +1187,7 @@ function Hub:ResetPage()
     local page = self.page
     if not page then return end
     for _, row in ipairs(page.rows) do
-        if row.setting and row.setting.default ~= nil then row.setting:SetValue(row.setting.default) end
+        if row.setting and row.setting.default ~= nil then change(row, row.setting.default) end
     end
     self.frame.reset.sure = false
     self.frame.reset.label:SetText("Reset this page")
@@ -1317,7 +1334,7 @@ function Hub:BuildGamepad(f)
         local step = tonumber(r.step) or 1
         local cur = tonumber(row.setting:GetValue()) or r.min
         local nextVal = math.floor((cur + delta * step - r.min) / step + 0.5) * step + r.min
-        row.setting:SetValue(math.max(r.min, math.min(r.max, nextVal)))
+        change(row, math.max(r.min, math.min(r.max, nextVal)))
         if rw.refresh then rw.refresh() end
         return true
     end

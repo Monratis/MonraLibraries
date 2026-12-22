@@ -24,12 +24,12 @@ end
 if MonraAHData and MonraAHData.Submit then pcall(MonraAHData.Submit, prices, time()) end
 ```
 
-The library stores the scan, answers `Price` with it when it is newer than the published data, and writes plain
+`Submit` returns `false` for a scan older than the kept one. The library stores the scan, answers `Price` with it when it is newer than the published data, and writes plain
 items into Auctionator's database (`/mlib auctionator off` stops that). It never scans the auction house itself and
 never pretends to be another addon. Who does what across addons: `INTEGRATION_CONTRACT.md` ("Auction prices").
 
 ## Publishing
 
-`.github/workflows/publish.yml` runs twice a day (19:00 Warsaw time and 19:00 New York time, an hour before prime time). It needs the secrets `BLIZZARD_CLIENT_ID`,
+`.github/workflows/publish.yml` runs twice a day (asked for at 14:17 Warsaw time and 14:17 New York time; GitHub starts them hours late, the aim is to be out before prime time). It needs the secrets `BLIZZARD_CLIENT_ID`,
 `BLIZZARD_CLIENT_SECRET` and `CF_API_KEY`, the `## X-Curse-Project-ID` line in the `.toc`, and the repository
 variable `PUBLISH` set to `true` for the scheduled runs to publish.

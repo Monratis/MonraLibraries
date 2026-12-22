@@ -8,15 +8,12 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    # an hour before prime time: 20:00 in central Europe and 20:00 US Eastern
-    - cron: '0 19 * * *'
+    # meant to be out before prime time (20:00 in central Europe and US Eastern): GitHub starts scheduled runs
+    # hours late (3-6 h seen), so they are asked for early
+    - cron: '17 14 * * *'
       timezone: 'Europe/Warsaw'
-    - cron: '0 19 * * *'
+    - cron: '17 14 * * *'
       timezone: 'America/New_York'
-
-concurrency:
-  group: publish
-  cancel-in-progress: false
 
 jobs:
   check:
@@ -30,10 +27,15 @@ jobs:
         run: |
           for f in *.lua Libs/*.lua Data/*.lua; do luac -p "$f"; done
           lua tests/test.lua
+          lua tests/test_gamepad.lua
           python3 tests/test_ah_data.py
 
   publish:
     needs: check
+    # only publishing waits for publishing: a check of a push must not cancel a waiting release
+    concurrency:
+      group: publish
+      cancel-in-progress: false
     if: >-
       startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
       || (github.event_name == 'schedule' && vars.PUBLISH == 'true')
@@ -73,7 +75,7 @@ jobs:
           CF_API_KEY: ${{ secrets.CF_API_KEY }}
           GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          curl -sSfL https://raw.githubusercontent.com/BigWigsMods/packager/v2/release.sh -o "$RUNNER_TEMP/release.sh"
+          curl -sSfL https://raw.githubusercontent.com/BigWigsMods/packager/01e8631a69c69d7654c788d152630d5fed9e3812/release.sh -o "$RUNNER_TEMP/release.sh"
           GITHUB_REF="refs/tags/${{ steps.tag.outputs.tag }}" GITHUB_REF_NAME="${{ steps.tag.outputs.tag }}" bash "$RUNNER_TEMP/release.sh"
 
       - name: Delete data releases older than 25 days

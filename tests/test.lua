@@ -185,6 +185,21 @@ do
     mod:SetOn(true)
     check("nothing remembered: defaults", tostring(db.a) .. db.marker, "truesquare")
     check("search finds a folded row", #MonraHub:Find("marker"), 1)
+    -- a row under a parent that does not apply itself: the jump stops above, without an error
+    local rows = MonraHub.page.rows
+    rows[4].applies = function() return false end
+    rows[2].applies = function() return false end
+    MonraHub:Refresh()
+    check("jump to a hidden line is safe", pcall(MonraHub.Jump, MonraHub, { addon = 2, page = 1, row = 4 }), true)
+    rows[4].applies, rows[2].applies = function() return db.a end, nil
+    MonraHub:Refresh()
+    -- a setting that needs a reload says so, whatever its kind
+    rows[2].reload = true
+    MonraHub.frame.reload:Hide()
+    MonraHub.page.widgets[2].control:Click()
+    check("a checkbox asks for a reload", MonraHub.frame.reload.shown, true)
+    rows[2].reload = nil
+    MonraHub.page.widgets[2].control:Click()
     MonraHub:Jump(MonraHub:Find("marker")[1])
     check("jumping to it unfolds", mod.open, true)
     do
@@ -232,6 +247,13 @@ do
     check("scan price wins", lib.Price(123), 450)
     check("published fills the gaps", lib.Price("item:123::::::::20::::1:12754:"), 900)
     check("saved between sessions", MonraLibrariesDB.live["Realm-111"].prices["77"], 5)
+    local all, _, from = lib.Prices()
+    local count = 0
+    for _ in pairs(all) do count = count + 1 end
+    check("a walk sees every price", count, 4)
+    check("says a scan is in it", from, "merged")
+    check("an older scan is refused", lib.Submit({ ["123"] = 1 }, now + 50), false)
+    check("and changes nothing", lib.Price(123), 450)
     frames[#frames].fn(frames[#frames])
     check("fed to Auctionator", set["123"] == 450 and set["77"] == 5, true)
     check("variants are not fed", set["9+2+7"], nil)
@@ -240,6 +262,10 @@ do
     set = {}
     lib.Submit({ ["5"] = 1 }, now + 900)
     check("can be turned off", #frames == 1 or frames[#frames].fn == nil or next(set) == nil, true)
+    check("numeric ids", lib.Submit({ [6] = 2 }, now + 901), true)
+    check("are kept as keys", lib.Price(6), 2)
+    lib.Submit({ ["6"] = 3 }, now + 400 * 86400)
+    check("a scan from a wrong clock does not block", lib.Submit({ ["6"] = 4 }, now), true)
     now = now + 15 * 86400
     check("old scan is dropped", lib.Price(5), nil)
 end
@@ -259,6 +285,36 @@ if arg[1] then
 end
 
 loadfile("tests/test_conflicts.lua")(check)
+
+-- the conflict window: a login in combat still starts its checks; "ask again" with only ourFolder; the library's store
+do
+    local combat, timers, tickers, handler = true, {}, 0, nil
+    InCombatLockdown = function() return combat end
+    C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end,
+        NewTicker = function() tickers = tickers + 1 return {} end }
+    CreateFrame = function()
+        return { RegisterEvent = function() end, SetScript = function(_, _, fn) handler = fn end }
+    end
+    MonraConflictCenter = nil
+    dofile("Libs/MonraConflictCenter.lua")
+    dofile("Core.lua")
+    local center = MonraConflictCenter
+    handler(nil, "PLAYER_LOGIN")
+    timers[#timers]()
+    combat = false
+    handler(nil, "PLAYER_REGEN_ENABLED")
+    check("ready after a login in combat", center.ready, true)
+    check("with its ticker", tickers, 1)
+    MonraLibrariesDB = nil
+    check("the library lends a store", center:Store(), MonraLibrariesDB.center["?"])
+    local calls = {}
+    C_AddOns = { EnableAddOn = function(f) calls[#calls + 1] = "on " .. f end,
+        DisableAddOn = function(f) calls[#calls + 1] = "off " .. f end }
+    local row = { id = "x", ourFolder = "Ours" }
+    center:Choose({ folder = "t" }, "x", "them", row)
+    center:Choose({ folder = "t" }, "x", nil, row)
+    check("ask again turns ours back on", table.concat(calls, ", "), "off Ours, on Ours")
+end
 
 print(failed == 0 and "All tests passed." or (failed .. " failed"))
 os.exit(failed == 0 and 0 or 1)

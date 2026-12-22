@@ -34,7 +34,7 @@ SlashCmdList.MONRALIBRARIES = function(message)
         MonraLibrariesDB.feedAuctionator = toggle == "on"
         return say("scan prices " .. (toggle == "on" and "are" or "are no longer") .. " written to Auctionator's database.")
     end
-    local prices, at = MonraAHData.Prices()
+    local prices, at, from = MonraAHData.Prices()
     if not prices then
         say("no auction data for your realm (house " .. tostring(MonraAHData.House()) .. "), or older than 14 days.")
         return
@@ -46,6 +46,24 @@ SlashCmdList.MONRALIBRARIES = function(message)
     end
     local count = 0
     for _ in pairs(prices) do count = count + 1 end
-    say(("house %d, %d prices, %.1f hours old. Source: Blizzard Entertainment."):format(
-        MonraAHData.House(), count, (time() - at) / 3600))
+    local source = from == "scan" and "your own scan"
+        or from == "merged" and "your own scan and Blizzard Entertainment" or "Blizzard Entertainment"
+    say(("house %d, %d prices, %.1f hours old. Source: %s."):format(
+        MonraAHData.House(), count, (time() - at) / 3600, source))
+end
+
+-- Where the conflict window keeps what it asked (per character), when no addon lends a table of its own.
+if MonraConflictCenter and MonraConflictCenter.Register then
+    MonraConflictCenter:Register({
+        folder = "~Library",
+        Rows = function() return {} end,
+        Store = function()
+            MonraLibrariesDB = MonraLibrariesDB or {}
+            local db = MonraLibrariesDB
+            db.center = db.center or {}
+            local who = UnitGUID and UnitGUID("player") or "?"
+            db.center[who] = db.center[who] or {}
+            return db.center[who]
+        end,
+    })
 end

@@ -44,8 +44,12 @@ local function memory(key, create)
         MonraLibrariesDB = db
     end
     db.modules = db.modules or {}
-    return db.modules, key .. "@" .. tostring(UnitName and UnitName("player") or "")
+    local name = tostring(UnitName and UnitName("player") or "")
+    local realm = tostring(GetRealmName and GetRealmName() or "")
+    -- (the third: the key of older versions, without the realm)
+    return db.modules, key .. "@" .. name .. "-" .. realm, key .. "@" .. name
 end
+-- (a setting that needs a reload: set row.reload = true, or say "reload" in its tooltip)
 -- Off: remember the values, then switch everything off. On: the remembered values, else the addon's defaults; when
 -- that leaves all off, the module opens so the player can pick.
 function Row:SetOn(on)
@@ -58,8 +62,8 @@ function Row:SetOn(on)
         for _, row in ipairs(all) do row.setting:SetValue(offValue(row)) end
         return
     end
-    local store, id = memory(self.key)
-    local values = store and store[id] or {}
+    local store, id, old = memory(self.key)
+    local values = store and (store[id] or store[old]) or {}
     for _, row in ipairs(all) do
         local value = values[row.setting.id or row.name]
         if value == nil then value = row.setting.default end

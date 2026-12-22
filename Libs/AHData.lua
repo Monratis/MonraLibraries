@@ -1,7 +1,8 @@
 -- MonraAHData: the cheapest auction house prices, from the data file this addon is published with (Data/AHData.lua,
 -- Blizzard Entertainment's Game Data API). Other addons read it:
 --   local copper, at = MonraAHData.Price(linkOrItemID)  -- per piece and when it was fetched, or nil
---   local prices, at = MonraAHData.Prices()             -- key -> copper of the player's house, or nil
+--   local prices, at, from = MonraAHData.Prices()       -- key -> copper of the player's house, or nil; from:
+--                                                       -- nil published data, "scan" own scan, "merged" both
 -- Keys: "123" is an item without bonus IDs, "123+12754" one with them (random suffixes).
 --   MonraAHData.Submit(prices, at)                      -- an addon's own fresh scan of this realm (see below)
 -- Data older than MAX_AGE answers nothing. A house is unpacked only when it is first asked for.
@@ -75,18 +76,21 @@ end
 local merged, mergedLive, mergedFrom -- the scan over the published data, made once per pair
 
 -- The cheapest prices of the player's house and their age: the player's own scan when it is newer than the published
--- data (what it did not see is taken from the published data), else the published data.
+-- data (what it did not see is taken from the published data), else the published data. The third value says when a
+-- scan is in it: "scan" (nothing else) or "merged".
 function lib.Prices()
     local base, at = published()
     local mine = live()
     if not mine or (at and mine.at <= at) then return base, at end
-    if not base then return mine.prices, mine.at end
+    if not base then return mine.prices, mine.at, "scan" end
     if mergedLive ~= mine or mergedFrom ~= base then
-        merged = setmetatable({}, { __index = base })
+        -- a full table, not a view over the published one: whoever walks it must see every price
+        merged = {}
+        for key, price in pairs(base) do merged[key] = price end
         for key, price in pairs(mine.prices) do merged[key] = price end
         mergedLive, mergedFrom = mine, base
     end
-    return merged, mine.at
+    return merged, mine.at, "merged"
 end
 
 -- Auctionator's database takes our prices too, a slice per frame: whatever reads Auctionator's prices (SkillUp, ...)
@@ -116,19 +120,28 @@ local function feed(prices)
 end
 
 -- An addon's own scan: key -> copper (the keys of Prices), made at `at`. It is kept (a few days), answered by Prices
--- when newer than the published data, and handed to Auctionator's database.
+-- when newer than the published data, and handed to Auctionator's database. A scan older than the kept one is refused.
 function lib.Submit(prices, at)
     if type(prices) ~= "table" or type(at) ~= "number" then return false end
     local key = liveKey()
-    if not key or next(prices) == nil then return false end
+    if not key then return false end
+    local clean = {}
+    for item, price in pairs(prices) do
+        if type(item) == "number" then item = ("%d"):format(item) end
+        if type(item) == "string" and type(price) == "number" and price > 0 then clean[item] = price end
+    end
+    if next(clean) == nil then return false end
     MonraLibrariesDB = MonraLibrariesDB or {}
     MonraLibrariesDB.live = MonraLibrariesDB.live or {}
     local all = MonraLibrariesDB.live
     for name, old in pairs(all) do
         if type(old) ~= "table" or time() - (old.at or 0) > MAX_AGE then all[name] = nil end
     end
-    all[key] = { at = at, prices = prices }
-    feed(prices)
+    -- (a kept scan dated in the future, from a wrong PC clock, must not block the ones after it)
+    local kept = all[key]
+    if kept and (kept.at or 0) > at and kept.at <= time() + 3600 then return false end
+    all[key] = { at = at, prices = clean }
+    feed(clean)
     return true
 end
 

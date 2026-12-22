@@ -1,3 +1,10 @@
+## 1.3.1
+
+- Conflict window: logging in or reloading in combat no longer stops its checks for the rest of the session; "Ask again" turns our own addon back on in every case; answers are remembered when no other Monra addon is installed; all languages have the newer texts.
+- Auction prices: the price list holds every price after your own scan (the `/mlib` count was wrong), an older scan no longer replaces a newer one, item IDs given as numbers no longer cause an error, and prices from your scan are no longer credited to Blizzard alone.
+- Hub: "Reload to apply" appears for every kind of setting that needs it; jumping to a search result no longer fails on a hidden setting; folded modules remember their state per character and realm.
+- Data is published only when every faction auction house has prices.
+
 ## 1.3.0
 
 - Controller: pages an addon draws itself (such as Integrations) can be walked in the hub, and pop-ups and panels next to game windows take the pad after View.

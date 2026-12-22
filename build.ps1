@@ -24,6 +24,8 @@ try {
     }
     lua tests/test.lua
     if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
+    lua tests/test_gamepad.lua
+    if ($LASTEXITCODE -ne 0) { throw "Gamepad tests failed" }
 } finally {
     Pop-Location
 }

@@ -28,6 +28,9 @@ Monra - Quest Buddy, Monra - Who Won That and Monra - EasyBags.
 
 Your own scans and price addons always come first.
 
+When a Monra addon scans the auction house and you use Auctionator, the scanned prices are also written to
+Auctionator's database. `/mlib auctionator off` turns that off.
+
 ## Good to know
 
 - The addon does not automate anything, does not buy or sell, and does not send or collect any data about you.

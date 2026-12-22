@@ -32,6 +32,14 @@ class Data(unittest.TestCase):
 
         self.assertEqual(ah_data.region_houses("eu", {}, get), {111: {"1": 5, "2": 3}})
 
+    def test_broken_houses(self):
+        full = {str(n): 1 for n in range(ah_data.MIN_HOUSE_ITEMS)}
+        houses = {number: full for number in ah_data.REQUIRED_HOUSES}
+        self.assertEqual(ah_data.broken_houses(houses), [])
+        del houses[111]
+        houses[114] = {"1": 1}
+        self.assertEqual(ah_data.broken_houses(houses), [111, 114])
+
     def test_lua(self):
         text = ah_data.lua({"eu": {111: {"2": 3, "1": 5}}}, 42)
         self.assertIn('lib.Load("eu", 42, {\n[111] = "1:5;2:3",\n})', text)

@@ -24,7 +24,7 @@
 -- The center asks on its own about an EllesmereUI module and a whole addon made for the same job (MODULE_PAIRS).
 -- Automatic rows of several addons about the same feature and owner are shown as one line.
 -- Contract: D:\ai\INTEGRATION_CONTRACT.md, "Conflict handling".
-local MINOR = 5
+local MINOR = 6
 
 local old = _G.MonraConflictCenter
 if type(old) == "table" and (tonumber(old.minor) or 0) >= MINOR then return end
@@ -125,6 +125,21 @@ local STRINGS = {
         again = "Redemander",
         chat = "%s Tapez %s pour voir qui fait quoi.",
         chatAsk = "%d question(s) sur des addons qui font la même chose attendent.",
+        bothRun = "Les deux fonctionnent.",
+        turnsOff = "Celui que vous ne choisissez pas est désactivé pour ce personnage (après rechargement de l'interface).",
+        pickOff = "Choisir %s désactive %s pour ce personnage (après rechargement de l'interface).",
+        offAfterReload = "%s sera désactivé pour ce personnage après rechargement de l'interface.",
+        stillOn = "%s fonctionne encore : choisissez à nouveau %s pour le désactiver.",
+        f_nameplates = "Barres d'info",
+        f_meters = "Compteur de dégâts",
+        f_unitframes = "Cadres d'unité",
+        f_raidframes = "Cadres de groupe et de raid",
+        f_actionbars = "Barres d'action",
+        f_chat = "Fenêtre de discussion",
+        f_minimap = "Minicarte",
+        f_tracker = "Suivi des quêtes",
+        f_bags = "Fenêtre des sacs",
+        f_groupfinder = "Recherche de groupe",
     },
     esES = {
         title = "Quién hace qué",
@@ -141,6 +156,21 @@ local STRINGS = {
         again = "Preguntar otra vez",
         chat = "%s Escribe %s para ver quién hace qué.",
         chatAsk = "%d pregunta(s) sobre addons que hacen lo mismo esperan.",
+        bothRun = "Ahora funcionan los dos.",
+        turnsOff = "El que no elijas se desactiva para este personaje (tras recargar la interfaz).",
+        pickOff = "Elegir %s desactiva %s para este personaje (tras recargar la interfaz).",
+        offAfterReload = "%s estará desactivado para este personaje tras recargar la interfaz.",
+        stillOn = "%s sigue activo: elige %s otra vez para desactivarlo.",
+        f_nameplates = "Placas de nombre",
+        f_meters = "Medidor de daño",
+        f_unitframes = "Marcos de unidad",
+        f_raidframes = "Marcos de grupo y banda",
+        f_actionbars = "Barras de acción",
+        f_chat = "Ventana de chat",
+        f_minimap = "Minimapa",
+        f_tracker = "Seguimiento de misiones",
+        f_bags = "Ventana de bolsas",
+        f_groupfinder = "Buscador de grupo",
     },
     itIT = {
         title = "Chi fa cosa",
@@ -157,6 +187,21 @@ local STRINGS = {
         again = "Chiedi di nuovo",
         chat = "%s Scrivi %s per vedere chi fa cosa.",
         chatAsk = "%d domanda/e su addon che fanno la stessa cosa in attesa.",
+        bothRun = "Ora funzionano entrambi.",
+        turnsOff = "Quello che non scegli viene disattivato per questo personaggio (dopo il ricaricamento dell'interfaccia).",
+        pickOff = "Scegliendo %s, %s viene disattivato per questo personaggio (dopo il ricaricamento dell'interfaccia).",
+        offAfterReload = "%s sarà disattivato per questo personaggio dopo il ricaricamento dell'interfaccia.",
+        stillOn = "%s è ancora attivo: scegli di nuovo %s per disattivarlo.",
+        f_nameplates = "Barre dei nomi",
+        f_meters = "Misuratore dei danni",
+        f_unitframes = "Riquadri unità",
+        f_raidframes = "Riquadri di gruppo e incursione",
+        f_actionbars = "Barre delle azioni",
+        f_chat = "Finestra di chat",
+        f_minimap = "Minimappa",
+        f_tracker = "Tracciamento missioni",
+        f_bags = "Finestra delle borse",
+        f_groupfinder = "Ricerca gruppi",
     },
     ptBR = {
         title = "Quem faz o quê",
@@ -173,6 +218,21 @@ local STRINGS = {
         again = "Perguntar de novo",
         chat = "%s Digite %s para ver quem faz o quê.",
         chatAsk = "%d pergunta(s) sobre addons que fazem a mesma coisa aguardando.",
+        bothRun = "Os dois estão ativos.",
+        turnsOff = "O que você não escolher é desativado para este personagem (após recarregar a interface).",
+        pickOff = "Escolher %s desativa %s para este personagem (após recarregar a interface).",
+        offAfterReload = "%s ficará desativado para este personagem após recarregar a interface.",
+        stillOn = "%s continua ativo: escolha %s de novo para desativar.",
+        f_nameplates = "Placas de identificação",
+        f_meters = "Medidor de dano",
+        f_unitframes = "Quadros de unidade",
+        f_raidframes = "Quadros de grupo e raide",
+        f_actionbars = "Barras de ação",
+        f_chat = "Janela de bate-papo",
+        f_minimap = "Minimapa",
+        f_tracker = "Rastreador de missões",
+        f_bags = "Janela de bolsas",
+        f_groupfinder = "Localizador de grupos",
     },
     ruRU = {
         title = "Кто что делает",
@@ -189,6 +249,21 @@ local STRINGS = {
         again = "Спросить снова",
         chat = "%s Введите %s, чтобы увидеть, кто что делает.",
         chatAsk = "Ждут вопросов об аддонах, делающих одно и то же: %d.",
+        bothRun = "Сейчас работают оба.",
+        turnsOff = "Невыбранный будет отключён для этого персонажа (после перезагрузки интерфейса).",
+        pickOff = "Выбор %s отключает %s для этого персонажа (после перезагрузки интерфейса).",
+        offAfterReload = "%s будет отключён для этого персонажа после перезагрузки интерфейса.",
+        stillOn = "%s всё ещё работает: выберите %s ещё раз, чтобы отключить.",
+        f_nameplates = "Индикаторы здоровья",
+        f_meters = "Измеритель урона",
+        f_unitframes = "Рамки юнитов",
+        f_raidframes = "Рамки группы и рейда",
+        f_actionbars = "Панели команд",
+        f_chat = "Окно чата",
+        f_minimap = "Миникарта",
+        f_tracker = "Отслеживание заданий",
+        f_bags = "Окно сумок",
+        f_groupfinder = "Поиск группы",
     },
     koKR = {
         title = "누가 무엇을 하나",
@@ -205,6 +280,21 @@ local STRINGS = {
         again = "다시 묻기",
         chat = "%s 누가 무엇을 하는지 보려면 %s 입력.",
         chatAsk = "같은 일을 하는 애드온에 대한 질문 %d개가 대기 중입니다.",
+        bothRun = "지금은 둘 다 작동합니다.",
+        turnsOff = "선택하지 않은 쪽은 이 캐릭터에서 꺼집니다 (UI 재시작 후).",
+        pickOff = "%s 선택 시 이 캐릭터에서 %s|1이;가; 꺼집니다 (UI 재시작 후).",
+        offAfterReload = "UI를 재시작하면 이 캐릭터에서 %s|1이;가; 꺼집니다.",
+        stillOn = "%s|1이;가; 아직 작동 중입니다. 끄려면 %s|1을;를; 다시 선택하세요.",
+        f_nameplates = "이름표",
+        f_meters = "피해량 측정기",
+        f_unitframes = "개체 창",
+        f_raidframes = "파티 및 공격대 창",
+        f_actionbars = "행동 단축바",
+        f_chat = "대화창",
+        f_minimap = "미니맵",
+        f_tracker = "퀘스트 추적기",
+        f_bags = "가방 창",
+        f_groupfinder = "파티 찾기",
     },
     zhCN = {
         title = "谁来做什么",
@@ -221,6 +311,21 @@ local STRINGS = {
         again = "重新询问",
         chat = "%s 输入 %s 查看谁来做什么。",
         chatAsk = "有 %d 个关于插件功能重复的问题等待回答。",
+        bothRun = "目前两者都在运行。",
+        turnsOff = "未选择的一方将对此角色停用（重载界面后）。",
+        pickOff = "选择 %s 会对此角色停用 %s（重载界面后）。",
+        offAfterReload = "重载界面后，%s 将对此角色停用。",
+        stillOn = "%s 仍在运行：再次选择 %s 以停用它。",
+        f_nameplates = "姓名板",
+        f_meters = "伤害统计",
+        f_unitframes = "单位框体",
+        f_raidframes = "小队和团队框体",
+        f_actionbars = "动作条",
+        f_chat = "聊天窗口",
+        f_minimap = "小地图",
+        f_tracker = "任务追踪",
+        f_bags = "背包窗口",
+        f_groupfinder = "队伍查找器",
     },
     zhTW = {
         title = "誰來做什麼",
@@ -237,6 +342,21 @@ local STRINGS = {
         again = "重新詢問",
         chat = "%s 輸入 %s 查看誰來做什麼。",
         chatAsk = "有 %d 個關於插件功能重複的問題等待回答。",
+        bothRun = "目前兩者都在執行。",
+        turnsOff = "未選擇的一方將對此角色停用（重新載入介面後）。",
+        pickOff = "選擇 %s 會對此角色停用 %s（重新載入介面後）。",
+        offAfterReload = "重新載入介面後，%s 將對此角色停用。",
+        stillOn = "%s 仍在執行：再次選擇 %s 以停用它。",
+        f_nameplates = "名條",
+        f_meters = "傷害統計",
+        f_unitframes = "單位框架",
+        f_raidframes = "隊伍和團隊框架",
+        f_actionbars = "快捷列",
+        f_chat = "聊天視窗",
+        f_minimap = "小地圖",
+        f_tracker = "任務追蹤",
+        f_bags = "背包視窗",
+        f_groupfinder = "隊伍搜尋器",
     },
     plPL = {
         title = "Kto co robi",
@@ -413,7 +533,8 @@ end
 local function ApplyFolders(center, row, choice)
     if type(row) ~= "table" then return end
     local keep = { [tostring(row.offFolder)] = choice == "us", [tostring(row.ourFolder)] = choice == "them" }
-    for _, folder in ipairs({ row.offFolder, row.ourFolder }) do
+    -- pairs, not ipairs: a row may name only ourFolder
+    for _, folder in pairs({ row.offFolder, row.ourFolder }) do
         if folder and center.pendingOff[folder] and not keep[folder] then center:SetAddonOn(folder, true) end
     end
     if choice == "us" and row.offFolder and not center.pendingOff[row.offFolder] then
@@ -1268,6 +1389,7 @@ function C:OnLogin()
             end)
         end
     end
+    self.runLogin = run -- again when combat held it back
     if C_Timer and C_Timer.After then C_Timer.After(6, run) else run() end
 end
 
@@ -1290,9 +1412,8 @@ if C.events then
             center.waitCombat = false
             if center.ready and center.Recheck then
                 center:Recheck()
-            else
-                local unasked = center:Announce()
-                if unasked > 0 then center:OpenUnasked() end
+            elseif center.runLogin then
+                center.runLogin()
             end
         end
     end)
