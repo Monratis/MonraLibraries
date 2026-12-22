@@ -1,3 +1,7 @@
+## 1.4.0-202612222225
+
+- Auction house prices updated (2026-12-22 22:25 UTC).
+
 ## 1.4.0
 
 - A new player sees the Monra addons' setup guides one at a time, not on top of each other.
