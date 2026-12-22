@@ -1,3 +1,10 @@
+## 1.3.0
+
+- Controller: pages an addon draws itself (such as Integrations) can be walked in the hub, and pop-ups and panels next to game windows take the pad after View.
+- Controller: the shared helper can walk every button, check box, slider and edit box of a window by itself, so the Monra addons' own windows are now usable with a gamepad.
+- Hub: settings can be picked from pictures, side by side, so you see what you are choosing (mouse or controller).
+- Hub: a module's switch also turns off the picture settings in it.
+
 ## 1.2.0
 
 - Controller support (new): the hub and the conflict window can be driven with a gamepad, and the Monra addons get a shared helper for it (`/mlib gamepad` shows what is detected).

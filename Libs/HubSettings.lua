@@ -11,14 +11,14 @@ function Row:SetParentInitializer(parent, applies) self.parent, self.applies = p
 
 -- A module (api.CreateModuleInitializer) holds the rows added after it, up to the next module of the page. It is
 -- folded until clicked, and its switch turns off everything in it: the checkboxes that stand on their own (the
--- others only mean something under their parent) and the dropdowns that name an `offValue`.
+-- others only mean something under their parent) and the dropdowns and picture choices that name an `offValue`.
 function Row:Switches()
     local out = {}
     if self.plain then return out end
     for _, row in ipairs(self.members) do
         if row.noSwitch then
             -- a modifier of the others, not a thing to turn on
-        elseif (row.kind == "checkbox" and not row.parent) or (row.kind == "dropdown" and row.offValue ~= nil) then
+        elseif (row.kind == "checkbox" and not row.parent) or ((row.kind == "dropdown" or row.kind == "picture") and row.offValue ~= nil) then
             out[#out + 1] = row
         end
     end
@@ -182,6 +182,14 @@ function MonraHubNewAPI()
     -- hub only: a line of text the player types
     function api.CreateEditInitializer(name, get, set, tooltip)
         return newRow("edit", { name = name, get = get, set = set, tooltip = tooltip })
+    end
+
+    -- hub only: a setting picked from pictures. Each choice is a card the addon draws itself:
+    -- { value =, label =, note =, build = function(frame, width) -> height, repaint }
+    -- `build` fills the frame and returns its height and, optionally, a function that draws it again (that one may
+    -- return a new height). The row is the setting's own: searched, reset with the page, greyed out like the others.
+    function api.CreatePictureChoiceInitializer(setting, choices, tooltip)
+        return newRow("picture", { setting = setting, name = setting.name, choices = choices, tooltip = tooltip })
     end
 
     return api

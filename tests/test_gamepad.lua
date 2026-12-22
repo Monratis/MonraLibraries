@@ -251,6 +251,122 @@ end
 -- 9. /mlib gamepad runs cleanly
 SlashCmdList.MONRALIBRARIES("gamepad")
 
+-- 9. opts.auto: the window's own widgets are found, walked by position, clicked and scrolled to
+do
+    gp._ResetForTest()
+    currentStyle = 1
+    _G.InCombatLockdown = nil
+    local hovers = {}
+    local function node(kind, x, y, scripts, children)
+        local n = { kind = kind, x = x, y = y, scripts = scripts or {}, children = children or {}, shown = true,
+            clicks = {} }
+        for _, c in ipairs(n.children) do c.parent = n end
+        function n:GetObjectType() return self.kind end
+        function n:IsShown() return self.shown end
+        function n:GetCenter() return self.x, self.y end
+        function n:GetScript(name) return self.scripts[name] end
+        function n:GetParent() return self.parent end
+        function n:GetChildren() local unp = table.unpack or unpack; return unp(self.children) end
+        function n:Click(mouse) self.clicks[#self.clicks + 1] = mouse end
+        function n:HookScript(name, fn) self.scripts[name] = fn end
+        function n:SetScript(name, fn) self.scripts[name] = fn end
+        function n:EnableGamePadButton() end
+        function n:CreateTexture() return setmetatable({}, { __index = function() return function() end end }) end
+        function n:EnableMouse() end
+        function n:ClearAllPoints() end
+        function n:SetPoint() end
+        function n:Show() self.shown = true end
+        function n:Hide() self.shown = false end
+        function n:RegisterEvent() end
+        function n:SetHeight() end
+        function n:SetWidth() end
+        function n:SetSize() end
+        function n:SetShown(v) self.shown = v == true end
+        function n:CreateFontString()
+            return setmetatable({}, { __index = function() return function() end end })
+        end
+        return n
+    end
+    _G.CreateFrame = function() return node("Frame") end
+    local function button(x, y)
+        local b = node("Button", x, y, { OnClick = function() end })
+        b.scripts.OnEnter = function() hovers[#hovers + 1] = b end
+        return b
+    end
+    local topLeft, topRight, low = button(10, 100), button(200, 100), button(12, 40)
+    local hidden, skipped = button(10, 70), button(300, 100)
+    hidden.shown, skipped.padSkip = false, true
+    local value = 2
+    local slider = node("Slider", 10, 10)
+    function slider:GetMinMaxValues() return 0, 10 end
+    function slider:GetValue() return value end
+    function slider:SetValue(v) value = v end
+    function slider:GetValueStep() return 1 end
+    local group = node("Frame", 100, 50, {}, { low, hidden, slider })
+    local win = node("Frame", 100, 50, {}, { group, topRight, topLeft, skipped })
+
+    local found = gp.Collect(win)
+    check("auto count", #found, 4)
+    check("auto reading order", found[1] == topLeft and found[2] == topRight and found[3] == low, true)
+
+    local nav = gp.AttachNav(win, { auto = true })
+    check("auto starts top left with a tooltip", hovers[#hovers] == topLeft, true)
+    nav.HandleButton("PADDRIGHT")
+    check("auto right", nav.GetIndex(), 2)
+    nav.HandleButton("PADDDOWN")
+    check("auto down to the nearest below", nav.GetIndex(), 3)
+    nav.HandleButton("PAD1")
+    check("auto A clicks", low.clicks[1], "LeftButton")
+    nav.HandleButton("PAD3")
+    check("auto X right-clicks", low.clicks[2], "RightButton")
+    nav.HandleButton("PADDDOWN")
+    nav.HandleButton("PADDRIGHT")
+    check("auto right moves a slider", value, 3)
+    -- the list is drawn anew: the focus stays on its widget
+    nav.HandleButton("PADDUP")
+    hidden.shown = true
+    nav.HandleButton("PAD1")
+    check("auto focus survives a redraw", #low.clicks, 3)
+    nav.Destroy()
+
+    -- a list: its next line comes before a nearer button under the list
+    local first, far = button(10, 100), button(10, -200)
+    local list = node("ScrollFrame", 50, 50, {}, { first, far })
+    local under = button(10, 60)
+    local listed = node("Frame", 50, 50, {}, { list, under })
+    local inList = gp.AttachNav(listed, { auto = true })
+    inList.HandleButton("PADDDOWN")
+    inList.HandleButton("PAD1")
+    check("auto stays in the list", far.clicks[1], "LeftButton")
+    inList.HandleButton("PADDDOWN")
+    inList.HandleButton("PAD1")
+    check("auto leaves the list at its end", under.clicks[1], nil)
+    inList.Destroy()
+
+    -- pop-ups and side panels: nothing is taken until PassPad, which hands the pad on and back
+    local one, two = button(10, 10), button(10, 10)
+    local popA, popB = node("Frame", 0, 0, {}, { one }), node("Frame", 0, 0, {}, { two })
+    local a = gp.AttachNav(popA, { auto = true, beside = true })
+    local b = gp.AttachNav(popB, { auto = true, beside = true })
+    check("beside takes no A until asked", a.HandleButton("PAD1"), false)
+    check("beside takes no B until asked", a.HandleButton("PAD2"), false)
+    check("View stays the game's", a.HandleButton("PADBACK"), false)
+    check("PassPad finds a panel", gp.PassPad(), true)
+    a.HandleButton("PAD1")
+    check("PassPad hands the pad to the first", one.clicks[1], "LeftButton")
+    gp.PassPad()
+    b.HandleButton("PAD1")
+    check("PassPad again: the second", two.clicks[1], "LeftButton")
+    check("and not the first", a.HandleButton("PAD1"), false)
+    b.HandleButton("PAD2")
+    check("B hands the pad back", b.HandleButton("PAD1"), false)
+    a.Destroy()
+    b.Destroy()
+
+    local card = button(5, 5)
+    check("a card is its own widget", #gp.Collect(card, true), 1)
+end
+
 if failed > 0 then
     print("FAILURES: " .. failed)
     os.exit(1)

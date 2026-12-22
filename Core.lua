@@ -7,9 +7,17 @@ local function say(text)
     print("|cff66ccffMonra - Libraries:|r " .. text)
 end
 
+-- The names of Bindings.xml in the game's key bindings.
+BINDING_HEADER_MONRALIBRARIES = "Monra"
+BINDING_NAME_MONRAGAMEPAD_PASS = "Controller: use Monra panels and pop-ups"
+
 SLASH_MONRALIBRARIES1 = "/mlib"
 SlashCmdList.MONRALIBRARIES = function(message)
     if message == "hub" then return MonraHub:Toggle() end
+    if message == "pad" and MonraGamepad then
+        if not MonraGamepad.PassPad() then say("no panel or pop-up of a Monra addon to take the pad to.") end
+        return
+    end
     if message == "gamepad" and MonraGamepad then
         local s = MonraGamepad.GetStatus()
         return say(("gamepad: style=%s, isGamepadStyle=%s, isGamepadEnabled=%s, hasMapped=%s, listeners=%d"):format(

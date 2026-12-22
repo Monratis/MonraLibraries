@@ -1,0 +1,5 @@
+<Bindings>
+    <Binding name="MONRAGAMEPAD_PASS" header="MONRALIBRARIES" category="ADDONS">
+        if MonraGamepad then MonraGamepad.PassPad() end
+    </Binding>
+</Bindings>

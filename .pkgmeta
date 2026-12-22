@@ -15,3 +15,5 @@ ignore:
   - "tools"
   - "logo.png"
   - "CURSEFORGE.md"
+  - "AGENTS.md"
+  - "CLAUDE.md"

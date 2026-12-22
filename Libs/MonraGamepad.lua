@@ -367,6 +367,230 @@ local function GameHasController(frame)
     return ok and taken == true
 end
 
+-- ---- opts.auto: find the window's own buttons, sliders and boxes, so a window needs no list of them ----
+
+local function Call(widget, method, ...)
+    local fn = widget and widget[method]
+    if type(fn) ~= "function" then return nil end
+    local ok, a, b = pcall(fn, widget, ...)
+    if ok then return a, b end
+    return nil
+end
+
+local function ScriptOf(widget, name)
+    local fn = Call(widget, "GetScript", name)
+    return type(fn) == "function" and fn or nil
+end
+
+local function Focusable(w)
+    -- protected (secure) buttons cannot be clicked by an addon: they need key bindings of their own
+    if w.padSkip or Call(w, "IsProtected") then return false end
+    if Call(w, "IsMouseEnabled") == false then return false end
+    local kind = Call(w, "GetObjectType")
+    if kind == "Slider" or kind == "EditBox" or kind == "CheckButton" then
+        return Call(w, "IsEnabled") ~= false
+    end
+    if kind == "Button" or kind == "DropdownButton" then
+        if Call(w, "IsEnabled") == false then return false end
+        return kind == "DropdownButton" or ScriptOf(w, "OnClick") ~= nil or ScriptOf(w, "OnMouseUp") ~= nil
+            or ScriptOf(w, "OnEnter") ~= nil
+    end
+    return ScriptOf(w, "OnMouseUp") ~= nil
+end
+
+-- Position on screen: centre x, centre y (whatever scale the widget has).
+local function Centre(w)
+    local x, y = Call(w, "GetCenter")
+    if not (x and y) then return nil end
+    local scale = Call(w, "GetEffectiveScale") or 1
+    return x * scale, y * scale
+end
+
+local function Walk(parent, out)
+    if type(parent.GetChildren) ~= "function" then return end
+    local children = { parent:GetChildren() }
+    for i = 1, #children do
+        local child = children[i]
+        if Call(child, "IsShown") ~= false then
+            local x, y = Centre(child)
+            if x and Focusable(child) then
+                out[#out + 1] = { widget = child, x = x, y = y, order = #out + 1 }
+            end
+            Walk(child, out)
+        end
+    end
+end
+
+-- Every focusable widget under root, in reading order: top to bottom, then left to right. withRoot: the root
+-- too, when it takes clicks itself (a pop-up card).
+function G.Collect(root, withRoot)
+    local found = {}
+    if type(root) == "table" then
+        Walk(root, found)
+        local x, y = Centre(root)
+        if withRoot and x and Focusable(root) then
+            found[#found + 1] = { widget = root, x = x, y = y, order = #found + 1 }
+        end
+    end
+    table.sort(found, function(a, b)
+        if math.abs(a.y - b.y) > 6 then return a.y > b.y end
+        if a.x ~= b.x then return a.x < b.x end
+        return a.order < b.order
+    end)
+    local out = {}
+    for i = 1, #found do out[i] = found[i].widget end
+    return out
+end
+
+-- The scroll frame a widget is listed in; nil outside one.
+local function ScrollOf(widget)
+    local p = Call(widget, "GetParent")
+    while p do
+        if Call(p, "GetObjectType") == "ScrollFrame" then return p end
+        p = Call(p, "GetParent")
+    end
+    return nil
+end
+
+-- The widget that lies in direction dir from items[from]; nil when there is none. keep(widget) narrows the choice.
+local function Nearest(items, from, dir, keep, x, y)
+    if not x then return nil end
+    local best, bestCost
+    for i = 1, #items do
+        local ix, iy = Centre(items[i])
+        if i ~= from and ix and (not keep or keep(items[i])) then
+            local dx, dy = ix - x, iy - y
+            local ahead, aside
+            if dir == "UP" then ahead, aside = dy, math.abs(dx)
+            elseif dir == "DOWN" then ahead, aside = -dy, math.abs(dx)
+            elseif dir == "LEFT" then ahead, aside = -dx, math.abs(dy)
+            else ahead, aside = dx, math.abs(dy) end
+            -- sideways means the same line; up and down may drift to the nearest column
+            local sideways = dir == "LEFT" or dir == "RIGHT"
+            if ahead > 2 and not (sideways and aside > 14) then
+                local cost = ahead + aside * (sideways and 1 or 0.3)
+                if not bestCost or cost < bestCost then best, bestCost = i, cost end
+            end
+        end
+    end
+    return best
+end
+
+-- In a list the rest of the list comes first, even when its next line is out of sight and a button below the
+-- list is closer.
+local function Neighbour(items, from, dir)
+    local scroll = ScrollOf(items[from])
+    if scroll then
+        local x, y = Centre(items[from])
+        local inside = Nearest(items, from, dir, function(w) return ScrollOf(w) == scroll end, x, y)
+        if inside then return inside end
+        -- out of the list: from the edge of what is seen of it, not from where the scrolled line happens to be
+        local scale = Call(scroll, "GetEffectiveScale") or 1
+        local top, bottom = Call(scroll, "GetTop"), Call(scroll, "GetBottom")
+        if x and dir == "DOWN" and bottom then y = bottom * scale end
+        if x and dir == "UP" and top then y = top * scale end
+        return Nearest(items, from, dir, function(w) return ScrollOf(w) ~= scroll end, x, y)
+    end
+    local x, y = Centre(items[from])
+    return Nearest(items, from, dir, nil, x, y)
+end
+
+-- Scrolls every scroll frame between the window and the widget so that the widget can be seen.
+local function ScrollIntoView(widget, window)
+    local p = Call(widget, "GetParent")
+    while p and p ~= window do
+        if Call(p, "GetObjectType") == "ScrollFrame" then
+            local top, bottom = Call(widget, "GetTop"), Call(widget, "GetBottom")
+            local viewTop, viewBottom = Call(p, "GetTop"), Call(p, "GetBottom")
+            if top and bottom and viewTop and viewBottom then
+                local at = Call(p, "GetVerticalScroll") or 0
+                local to = at
+                if top > viewTop then
+                    to = at - (top - viewTop) - 4
+                elseif bottom < viewBottom then
+                    to = at + (viewBottom - bottom) + 4
+                end
+                local range = Call(p, "GetVerticalScrollRange")
+                if range then to = math.min(to, range) end
+                to = math.max(0, to)
+                if to ~= at then
+                    -- a list that keeps its own scroll position (and scroll bar) moves itself
+                    if type(p.padScroll) == "function" then Call(p, "padScroll", to)
+                    else Call(p, "SetVerticalScroll", to) end
+                end
+            end
+        end
+        p = Call(p, "GetParent")
+    end
+end
+
+local function FindScroll(root)
+    if type(root.GetChildren) ~= "function" then return nil end
+    local children = { root:GetChildren() }
+    for i = 1, #children do
+        local child = children[i]
+        if Call(child, "IsShown") ~= false then
+            if Call(child, "GetObjectType") == "ScrollFrame" then return child end
+            local inner = FindScroll(child)
+            if inner then return inner end
+        end
+    end
+    return nil
+end
+
+-- Windows that are not the player's to drive at once: pop-ups, HUD panels, and panels beside a window of the game
+-- that has the controller. They take nothing until the player asks (G.PassPad: a key binding, or /mlib pad in a
+-- macro), which hands the pad to the next of them in turn and then back. Every pad button is the game's, so none
+-- of them is taken for this.
+local besides = {} -- entries { frame, isBeside(), refresh() }, in the order attached
+local holder      -- the entry that has the pad now
+
+function G.PassPad()
+    local list, at = {}, 0
+    for i = 1, #besides do
+        local e = besides[i]
+        -- an empty holder of pop-ups, on screen all the time, is passed over
+        if e.isBeside() and (type(e.frame.IsVisible) ~= "function" or e.frame:IsVisible()) and e.hasItems() then
+            list[#list + 1] = e
+            if e == holder then at = #list end
+        end
+    end
+    holder = list[at + 1]
+    for i = 1, #besides do besides[i].refresh() end
+    return holder ~= nil
+end
+
+-- A press on a widget, the way the mouse would do it.
+local function Press(widget, mouse)
+    local kind = Call(widget, "GetObjectType")
+    if kind == "EditBox" then
+        Call(widget, "SetFocus")
+    elseif kind == "DropdownButton" and type(widget.OpenMenu) == "function" then
+        Call(widget, "OpenMenu")
+    elseif (kind == "Button" or kind == "CheckButton") and type(widget.Click) == "function" then
+        if ScriptOf(widget, "OnClick") or kind == "CheckButton" then
+            widget:Click(mouse)
+        else
+            local up = ScriptOf(widget, "OnMouseUp")
+            if up then up(widget, mouse) end
+        end
+    else
+        local up = ScriptOf(widget, "OnMouseUp")
+        if up then up(widget, mouse) end
+    end
+end
+
+G.Press, G.ScrollIntoView = Press, ScrollIntoView -- for a window with navigation of its own (the hub)
+
+local function StepSlider(slider, delta)
+    local low, high = Call(slider, "GetMinMaxValues")
+    local value = Call(slider, "GetValue")
+    if not (low and high and value) then return end
+    local step = Call(slider, "GetValueStep")
+    if not step or step <= 0 then step = (high - low) / 20 end
+    Call(slider, "SetValue", math.max(low, math.min(high, value + delta * step)))
+end
+
 local REPEAT_AFTER, REPEAT_EVERY = 0.4, 0.12 -- a held D-pad direction, in seconds
 local DPAD = { PADDUP = true, PADDDOWN = true, PADDLEFT = true, PADDRIGHT = true }
 
@@ -382,9 +606,18 @@ local DPAD = { PADDUP = true, PADDDOWN = true, PADDLEFT = true, PADDRIGHT = true
 --   startIndex() -> focused item each time the window is shown
 --   canRepeat(item) -> true when a held LEFT / RIGHT may repeat (a slider); UP / DOWN always do. A switch
 --     must not flip back and forth while the direction is held.
+--   beside -> true, or function() -> boolean: a pop-up, a HUD panel or a panel next to a window of the game. It
+--     takes the pad only after G.PassPad; B then hands it back (and runs onCancel first, when given).
+--     hint = false leaves out the line under it that says how (a panel that is always on screen).
 -- While the window is open it takes only the buttons it uses; the rest still reach the game. In combat it
 -- takes none, so the controller always fights.
 --   ringColor -> optional { r, g, b }
+--   auto -> true: no getItems needed. The window's own buttons, check boxes, sliders and edit boxes are found on
+--     every press; the D-pad moves between them by where they are, A clicks, X right-clicks, LT / RT scroll, and
+--     the focused widget shows its tooltip. widget.padSkip = true leaves one out (a close X: B does that).
+--     A scroll frame that keeps its own position gives scroll.padScroll = function(scroll, offset).
+--   withRoot -> with auto: the frame itself is a widget too, when it takes clicks
+--   getRoot() -> with auto: the frame to search instead (an open drop-down list of the window)
 function G.AttachNav(frame, opts)
     if type(frame) ~= "table" then return nil end
     opts = opts or {}
@@ -393,7 +626,53 @@ function G.AttachNav(frame, opts)
     local alive = true
     local fighting = type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown() and true or false
 
+    local auto = opts.auto == true
+    local entry = { frame = frame }
+    function entry.isBeside()
+        if type(opts.beside) == "function" then
+            local ok, yes = pcall(opts.beside)
+            return ok and yes == true
+        end
+        return opts.beside == true
+    end
+    local function Waiting() return entry.isBeside() and holder ~= entry end
+    local hint = opts.beside and opts.hint ~= false
+        and G.CreatePromptBar(frame, { { key = "/mlib pad", label = "Use with the pad" } },
+        { height = 20, below = true })
+    local focused, hovered -- auto: the widget that has the focus, and the one showing its tooltip
+
+    local function Hover(widget)
+        if hovered == widget then return end
+        local old = hovered
+        hovered = widget
+        local leave = old and ScriptOf(old, "OnLeave")
+        if leave then pcall(leave, old) end
+        local enter = widget and ScriptOf(widget, "OnEnter")
+        if enter then pcall(enter, widget) end
+    end
+
+    local function HideRing()
+        if ring then ring:Hide() end
+        Hover(nil)
+    end
+
+    local function Root()
+        if type(opts.getRoot) == "function" then
+            local ok, root = pcall(opts.getRoot)
+            if ok and type(root) == "table" then return root end
+        end
+        return frame
+    end
+
     local function GetVisibleItems()
+        if auto and type(opts.getItems) ~= "function" then
+            local list = G.Collect(Root(), opts.withRoot)
+            -- the list is drawn anew at will: the focus stays on its widget, not on its number
+            for i = 1, #list do
+                if list[i] == focused then focusIdx = i break end
+            end
+            return list
+        end
         if type(opts.getItems) ~= "function" then return {} end
         local ok, list = pcall(opts.getItems)
         if not ok or type(list) ~= "table" then return {} end
@@ -408,23 +687,29 @@ function G.AttachNav(frame, opts)
     end
 
     local function ApplyFocus(items)
-        if fighting or not G.IsGamepadStyle() or not (type(frame.IsShown) ~= "function" or frame:IsShown()) then
-            if ring then ring:Hide() end
+        if fighting or Waiting() or not G.IsGamepadStyle()
+            or not (type(frame.IsShown) ~= "function" or frame:IsShown()) then
+            HideRing()
             return nil
         end
         items = items or GetVisibleItems()
         if #items == 0 then
-            if ring then ring:Hide() end
+            HideRing()
             return nil
         end
         if focusIdx < 1 then focusIdx = 1 end
         if focusIdx > #items then focusIdx = #items end
         local target = items[focusIdx]
+        if auto then
+            focused = target
+            ScrollIntoView(target, frame)
+        end
         -- first the caller scrolls or switches to it, then the ring goes on
         if type(opts.onFocus) == "function" then
             pcall(opts.onFocus, target, focusIdx)
         end
         if ring then ring:FocusWidget(target) end
+        if auto then Hover(target) end
         return target
     end
 
@@ -434,19 +719,24 @@ function G.AttachNav(frame, opts)
         local shown = (type(frame.IsShown) ~= "function" or frame:IsShown())
         SafeSetPadEnabled(frame, isPad and shown)
         if opts.promptBar and type(opts.promptBar.SetShown) == "function" then
-            opts.promptBar:SetShown(isPad)
+            opts.promptBar:SetShown(isPad and not Waiting())
         end
+        if hint then hint:SetShown(isPad and entry.isBeside() and holder ~= entry) end
         if isPad and shown then
             ApplyFocus()
-        elseif ring then
-            ring:Hide()
+        else
+            HideRing()
         end
     end
 
     local function HandleButton(button)
         if not alive or fighting or not G.IsGamepadStyle() then return false end
-        if GameHasController(frame) then
-            if ring then ring:Hide() end
+        local beside = entry.isBeside()
+        if beside and holder ~= entry then return false end
+        -- handed over by the player, the pad is ours (and a list opened from that panel's) even while a window of
+        -- the game is open
+        if not holder and GameHasController(frame) then
+            HideRing()
             return false
         end
         local items = GetVisibleItems()
@@ -461,6 +751,19 @@ function G.AttachNav(frame, opts)
                 local ok, handled = pcall(opts.onMove, dir)
                 if ok and handled then return true end
             end
+            if auto and #items > 0 then
+                if not cur then
+                    focusIdx = 1
+                elseif (dir == "LEFT" or dir == "RIGHT") and Call(cur, "GetObjectType") == "Slider" then
+                    StepSlider(cur, dir == "RIGHT" and 1 or -1)
+                    return true
+                else
+                    focusIdx = Neighbour(items, focusIdx, dir) or focusIdx
+                end
+                focused = items[focusIdx]
+                ApplyFocus(items)
+                return true
+            end
             if #items > 0 then
                 local delta = (dir == "DOWN" or dir == "RIGHT") and 1 or -1
                 focusIdx = ((focusIdx - 1 + delta) % #items) + 1
@@ -472,12 +775,21 @@ function G.AttachNav(frame, opts)
             if not cur then return false end -- nothing to press: A stays the game's
             if type(opts.onConfirm) == "function" then
                 pcall(opts.onConfirm, cur, focusIdx)
+            elseif auto then
+                Hover(nil)
+                pcall(Press, cur, "LeftButton")
+                -- the press may have drawn the window anew: the ring follows on the next frame
+                if _G.C_Timer and _G.C_Timer.After then _G.C_Timer.After(0, function() ApplyFocus() end) end
             else
                 ClickWidget(cur)
             end
             return true
         elseif button == "PAD2" then
-            if type(opts.onCancel) == "function" then
+            if beside then
+                holder = nil
+                if type(opts.onCancel) == "function" then pcall(opts.onCancel) end
+                Refresh()
+            elseif type(opts.onCancel) == "function" then
                 pcall(opts.onCancel)
             elseif type(frame.Hide) == "function" then
                 frame:Hide()
@@ -488,6 +800,9 @@ function G.AttachNav(frame, opts)
             return true
         elseif button == "PAD4" and type(opts.onY) == "function" then
             pcall(opts.onY, cur, focusIdx)
+            return true
+        elseif button == "PAD3" and auto and cur then
+            pcall(Press, cur, "RightButton")
             return true
         elseif button == "PADLSHOULDER" and type(opts.onTab) == "function" then
             pcall(opts.onTab, -1)
@@ -500,6 +815,18 @@ function G.AttachNav(frame, opts)
             return true
         elseif button == "PADRTRIGGER" and type(opts.onPage) == "function" then
             pcall(opts.onPage, 1)
+            return true
+        elseif auto and (button == "PADLTRIGGER" or button == "PADRTRIGGER") then
+            local scroll = FindScroll(Root())
+            if not scroll then return false end
+            local delta = button == "PADRTRIGGER" and 1 or -1
+            local wheel = ScriptOf(scroll, "OnMouseWheel")
+            if wheel then
+                pcall(wheel, scroll, -delta * 4)
+            else
+                local at, range = Call(scroll, "GetVerticalScroll") or 0, Call(scroll, "GetVerticalScrollRange") or 0
+                Call(scroll, "SetVerticalScroll", math.max(0, math.min(range, at + delta * 120)))
+            end
             return true
         end
         return false
@@ -525,6 +852,8 @@ function G.AttachNav(frame, opts)
         if not repeats and DPAD[button] and type(opts.canRepeat) == "function" then
             local ok, yes = pcall(opts.canRepeat, GetVisibleItems()[focusIdx])
             repeats = ok and yes == true
+        elseif not repeats and DPAD[button] and auto then
+            repeats = Call(GetVisibleItems()[focusIdx], "GetObjectType") == "Slider"
         end
         local handled = HandleButton(button)
         if handled and repeats and helper and type(helper.SetScript) == "function" then
@@ -548,6 +877,7 @@ function G.AttachNav(frame, opts)
     end
 
     local function OnShow()
+        focused = nil
         if type(opts.startIndex) == "function" then
             local ok, i = pcall(opts.startIndex)
             if ok and type(i) == "number" then focusIdx = i end
@@ -559,14 +889,19 @@ function G.AttachNav(frame, opts)
         pcall(frame.HookScript, frame, "OnShow", OnShow)
         pcall(frame.HookScript, frame, "OnHide", function()
             StopRepeat()
+            if holder == entry then holder = nil end
             SafeSetPadEnabled(frame, false)
-            if ring then ring:Hide() end
+            HideRing()
         end)
         pcall(frame.HookScript, frame, "OnGamePadButtonDown", OnButton)
         pcall(frame.HookScript, frame, "OnGamePadButtonUp", function(_, button)
             if button == held then StopRepeat() end
         end)
     end
+
+    entry.refresh = Refresh
+    function entry.hasItems() return #GetVisibleItems() > 0 end
+    if opts.beside then besides[#besides + 1] = entry end
 
     local unsub = G.OnStyleChanged(Refresh)
     Refresh()
@@ -575,6 +910,7 @@ function G.AttachNav(frame, opts)
         Refresh = Refresh,
         HandleButton = HandleButton,
         SetIndex = function(i)
+            focused = nil -- by number: the widget focused before does not pull it back
             focusIdx = i or 1
             ApplyFocus()
         end,
@@ -584,6 +920,10 @@ function G.AttachNav(frame, opts)
         end,
         Destroy = function()
             alive = false
+            if holder == entry then holder = nil end
+            for i = #besides, 1, -1 do
+                if besides[i] == entry then table.remove(besides, i) end
+            end
             SafeSetPadEnabled(frame, false)
             if ring then ring:Hide() end
             StopRepeat()

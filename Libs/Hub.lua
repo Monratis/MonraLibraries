@@ -483,6 +483,160 @@ function BUILD.edit(parent, row, width)
     return f
 end
 
+-- A setting picked from pictures (see HubSettings.lua): its name, then one card per choice side by side, each with
+-- what the addon draws in it, its label and a short note. The chosen card wears the accent colour; a click picks one.
+local CARD_GAP, CARD_PAD = 12, 10
+
+local function drawCard(card, chosen, hovered)
+    local color = chosen and STYLE.accent or hovered and STYLE.dim or STYLE.border
+    for _, edge in ipairs(card.edges) do fill(edge, color, chosen and 1 or 0.8) end
+    for _, edge in ipairs(card.inner) do
+        edge:SetShown(chosen)
+        fill(edge, color, 1)
+    end
+    fill(card.bg, chosen and STYLE.accent or STYLE.text, chosen and 0.10 or hovered and 0.05 or 0.02)
+    local ring = chosen and STYLE.accent or STYLE.dim
+    card.ring:SetVertexColor(ring[1], ring[2], ring[3])
+    card.dot:SetShown(chosen)
+    local text = chosen and STYLE.text or STYLE.dim
+    card.label:SetTextColor(text[1], text[2], text[3])
+end
+
+-- the four sides of a 1 pixel frame, `inset` pixels in
+local function sides(frame, inset)
+    local out = {}
+    for _, s in ipairs({ { "TOPLEFT", "TOPRIGHT", true, 1, -1, -1, -1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", true, 1, 1, -1, 1 },
+        { "TOPLEFT", "BOTTOMLEFT", false, 1, -1, 1, 1 }, { "TOPRIGHT", "BOTTOMRIGHT", false, -1, -1, -1, 1 } }) do
+        local line = frame:CreateTexture(nil, "BORDER")
+        line:SetPoint(s[1], s[4] * inset, s[5] * inset)
+        line:SetPoint(s[2], s[6] * inset, s[7] * inset)
+        if s[3] then line:SetHeight(1) else line:SetWidth(1) end
+        out[#out + 1] = line
+    end
+    return out
+end
+
+function BUILD.picture(parent, row, width)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetSize(width, 1)
+    f.bg = background(f, STYLE.text, 0.03)
+    f.shade = 0.03
+    local title = text(f, "GameFontHighlight", STYLE.text)
+    title:SetPoint("TOPLEFT", row.applies and 36 or 14, -10)
+    title:SetText(row.name)
+    local head = CreateFrame("Frame", nil, f)
+    head:SetPoint("TOPLEFT")
+    head:SetSize(width, 32)
+    head:EnableMouse(true)
+    tooltip(head, row.name, row.tooltip)
+
+    local function pick(value)
+        if value == row.setting:GetValue() then return end
+        row.setting:SetValue(value)
+        Hub:Refresh()
+    end
+
+    local count = #row.choices
+    local cardWidth = math.floor((width - 24 - (count - 1) * CARD_GAP) / count)
+    local cards = {}
+    for i, choice in ipairs(row.choices) do
+        local card = CreateFrame("Button", nil, f)
+        card:SetPoint("TOPLEFT", 12 + (i - 1) * (cardWidth + CARD_GAP), -34)
+        card:SetSize(cardWidth, 100)
+        card.bg = background(card, STYLE.text, 0.02)
+        card.edges, card.inner = sides(card, 0), sides(card, 1)
+        card.picture = CreateFrame("Frame", nil, card)
+        card.picture:SetPoint("TOPLEFT", CARD_PAD, -CARD_PAD)
+        card.picture:SetSize(cardWidth - 2 * CARD_PAD, 1)
+        local ok, height, repaint = pcall(choice.build, card.picture, cardWidth - 2 * CARD_PAD)
+        if not ok then
+            geterrorhandler()(height)
+            height, repaint = 1, nil
+        end
+        card.height, card.repaint = height or 1, repaint
+        card.ring = circle(card, "ARTWORK", 14)
+        card.dot = circle(card, "OVERLAY", 6)
+        card.dot:SetPoint("CENTER", card.ring)
+        card.dot:SetVertexColor(STYLE.bg[1], STYLE.bg[2], STYLE.bg[3])
+        card.label = text(card, "GameFontHighlight", STYLE.text)
+        card.label:SetText(choice.label)
+        card.label:SetWordWrap(false)
+        card.label:SetWidth(cardWidth - 44)
+        card.note = text(card, "GameFontHighlightSmall", STYLE.dim)
+        card.note:SetWidth(cardWidth - 44)
+        card.note:SetWordWrap(true)
+        card.note:SetText(choice.note or "")
+        card.value = choice.value
+        card:SetScript("OnClick", function() pick(card.value) end)
+        card:SetScript("OnEnter", function() drawCard(card, row.setting:GetValue() == card.value, true) end)
+        card:SetScript("OnLeave", function() drawCard(card, row.setting:GetValue() == card.value) end)
+        cards[i] = card
+    end
+
+    -- every card as tall as the tallest picture, so the labels line up
+    local function arrange()
+        local picture, note = 0, 0
+        for i, card in ipairs(cards) do
+            card.picture:SetHeight(card.height)
+            picture = math.max(picture, card.height)
+            if (row.choices[i].note or "") ~= "" then
+                note = math.max(note, math.ceil(card.note:GetStringHeight() or 0), 12)
+            end
+        end
+        local tall = CARD_PAD + picture + 12 + 16 + (note > 0 and note + 4 or 0) + CARD_PAD
+        for _, card in ipairs(cards) do
+            local y = CARD_PAD + picture + 12
+            -- a shorter picture sits in the middle of the room the tallest one takes
+            card.picture:ClearAllPoints()
+            card.picture:SetPoint("TOPLEFT", CARD_PAD, -CARD_PAD - math.floor((picture - card.height) / 2))
+            card:SetHeight(tall)
+            card.ring:ClearAllPoints()
+            card.ring:SetPoint("TOPLEFT", CARD_PAD + 2, -y - 1)
+            card.label:ClearAllPoints()
+            card.label:SetPoint("TOPLEFT", CARD_PAD + 24, -y)
+            card.note:ClearAllPoints()
+            card.note:SetPoint("TOPLEFT", CARD_PAD + 24, -y - 19)
+        end
+        f.height = 34 + tall + 12
+        f:SetHeight(f.height)
+    end
+
+    f.refresh = function()
+        local value = row.setting:GetValue()
+        for _, card in ipairs(cards) do
+            if card.repaint then
+                local fine, new = pcall(card.repaint)
+                if not fine then
+                    geterrorhandler()(new)
+                elseif type(new) == "number" then
+                    card.height = new
+                end
+            end
+            drawCard(card, card.value == value)
+        end
+        arrange()
+    end
+
+    local function chosen()
+        for i, card in ipairs(cards) do
+            if card.value == row.setting:GetValue() then return i end
+        end
+        return 1
+    end
+    -- controller: left / right walk the cards, A takes the next one
+    f.step = function(delta)
+        local card = cards[chosen() + delta]
+        if not card then return false end
+        pick(card.value)
+        return true
+    end
+    f.control = CreateFrame("Button", nil, f)
+    f.control:SetScript("OnClick", function() pick(cards[chosen() % #cards + 1].value) end)
+    f.cards = cards
+    f.refresh()
+    return f
+end
+
 -- The frame of one page, built once.
 function Hub:PageFrame(page)
     if page.frame then return page.frame end
@@ -524,6 +678,8 @@ function Hub:Layout(page)
             widget:SetPoint("TOPLEFT", 0, -y)
             if row.kind == "header" or row.kind == "module" then
                 y, shade = y + widget.height + 4, 0
+            elseif row.kind == "picture" then
+                y = y + widget.height + 4
             else
                 -- every other line a little lighter
                 widget.shade = shade % 2 == 0 and 0.045 or 0.015
@@ -1083,6 +1239,12 @@ function Hub:BuildGamepad(f)
     end
 
     local function scrollToRow(rowWidget)
+        -- a page an addon draws itself (a canvas) has no lines of ours: its own widgets
+        if rowWidget and not rowWidget.row and Hub.page and Hub.page.canvas then
+            MonraGamepad.ScrollIntoView(rowWidget, f)
+            Hub:PlaceThumb()
+            return
+        end
         if not (rowWidget and rowWidget.y) then return end
         local body = Hub.page and Hub.page.frame
         local viewH = f.scroll:GetHeight() or 0
@@ -1105,7 +1267,12 @@ function Hub:BuildGamepad(f)
 
     local function pageRows()
         local page = Hub.page
-        if not (page and not page.canvas and type(page.widgets) == "table") then return {} end
+        if page and page.canvas then
+            local found = MonraGamepad.Collect(page.canvas)
+            if #found > 0 and f.reload:IsShown() then found[#found + 1] = f.reload end
+            return found
+        end
+        if not (page and type(page.widgets) == "table") then return {} end
         local out = {}
         for _, w in ipairs(page.widgets) do
             if w.row and w.row.kind ~= "header" and w.control and w:IsShown() then out[#out + 1] = w end
@@ -1186,6 +1353,16 @@ function Hub:BuildGamepad(f)
                 return false -- AttachNav moves up and down the list
             end
             local item = pageRows()[nav.GetIndex()]
+            if item and not item.row and item.GetObjectType and item:GetObjectType() == "Slider"
+                and (dir == "LEFT" or dir == "RIGHT") then
+                local step = item:GetValueStep()
+                item:SetValue(item:GetValue() + (dir == "RIGHT" and 1 or -1) * ((step and step > 0) and step or 1))
+                return true
+            end
+            if item and item.step and (dir == "LEFT" or dir == "RIGHT") then
+                if not item.step(dir == "LEFT" and -1 or 1) and dir == "LEFT" then toSidebar() end
+                return true
+            end
             if dir == "LEFT" then
                 if not adjustSlider(item, -1) then toSidebar() end
                 return true
@@ -1219,7 +1396,7 @@ function Hub:BuildGamepad(f)
                     Hub:OpenAddon(idx - 1)
                 end
             elseif not item.row then
-                item:Click("LeftButton") -- "Reload to apply"
+                MonraGamepad.Press(item, "LeftButton") -- "Reload to apply", or a widget of a canvas page
             elseif item.row.kind == "slider" then
                 adjustSlider(item, 1)
             elseif item.row.kind == "edit" then

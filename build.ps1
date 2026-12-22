@@ -12,7 +12,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
-$files = @("MonraLibraries.toc", "icon.tga") +
+$files = @("MonraLibraries.toc", "Bindings.xml", "icon.tga") +
     @(Get-ChildItem (Join-Path $root "Media") -Filter *.tga | ForEach-Object { "Media\" + $_.Name }) +
     @(Get-Content (Join-Path $root "MonraLibraries.toc") | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '\.lua$' })
 
