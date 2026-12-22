@@ -1,3 +1,7 @@
+## 1.3.0-202612221107
+
+- Auction house prices updated (2026-12-22 11:07 UTC).
+
 ## 1.3.0
 
 - Controller: pages an addon draws itself (such as Integrations) can be walked in the hub, and pop-ups and panels next to game windows take the pad after View.
