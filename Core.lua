@@ -10,6 +10,16 @@ end
 SLASH_MONRALIBRARIES1 = "/mlib"
 SlashCmdList.MONRALIBRARIES = function(message)
     if message == "hub" then return MonraHub:Toggle() end
+    if message == "gamepad" and MonraGamepad then
+        local s = MonraGamepad.GetStatus()
+        return say(("gamepad: style=%s, isGamepadStyle=%s, isGamepadEnabled=%s, hasMapped=%s, listeners=%d"):format(
+            tostring(s.style),
+            tostring(s.isGamepadStyle),
+            tostring(s.isGamepadEnabled),
+            tostring(s.hasMappedGamepad),
+            s.listeners or 0
+        ))
+    end
     local toggle = message and message:match("^auctionator%s+(%a+)")
     if toggle == "on" or toggle == "off" then
         MonraLibrariesDB = MonraLibrariesDB or {}

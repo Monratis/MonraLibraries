@@ -9,6 +9,65 @@ Row.__index = Row
 -- the same as the game's: the row is greyed out while `applies` says no
 function Row:SetParentInitializer(parent, applies) self.parent, self.applies = parent, applies end
 
+-- A module (api.CreateModuleInitializer) holds the rows added after it, up to the next module of the page. It is
+-- folded until clicked, and its switch turns off everything in it: the checkboxes that stand on their own (the
+-- others only mean something under their parent) and the dropdowns that name an `offValue`.
+function Row:Switches()
+    local out = {}
+    if self.plain then return out end
+    for _, row in ipairs(self.members) do
+        if row.noSwitch then
+            -- a modifier of the others, not a thing to turn on
+        elseif (row.kind == "checkbox" and not row.parent) or (row.kind == "dropdown" and row.offValue ~= nil) then
+            out[#out + 1] = row
+        end
+    end
+    return out
+end
+local function offValue(row)
+    if row.kind == "checkbox" then return false end
+    return row.offValue
+end
+function Row:CountOn()
+    local on, all = 0, self:Switches()
+    for _, row in ipairs(all) do
+        if row.setting:GetValue() ~= offValue(row) then on = on + 1 end
+    end
+    return on, #all
+end
+-- what was on before the module was turned off, kept for this character
+local function memory(key, create)
+    local db = MonraLibrariesDB
+    if not db then
+        if not create then return end
+        db = {}
+        MonraLibrariesDB = db
+    end
+    db.modules = db.modules or {}
+    return db.modules, key .. "@" .. tostring(UnitName and UnitName("player") or "")
+end
+-- Off: remember the values, then switch everything off. On: the remembered values, else the addon's defaults; when
+-- that leaves all off, the module opens so the player can pick.
+function Row:SetOn(on)
+    local all = self:Switches()
+    if not on then
+        local store, id = memory(self.key, true)
+        local values = {}
+        for _, row in ipairs(all) do values[row.setting.id or row.name] = row.setting:GetValue() end
+        store[id] = values
+        for _, row in ipairs(all) do row.setting:SetValue(offValue(row)) end
+        return
+    end
+    local store, id = memory(self.key)
+    local values = store and store[id] or {}
+    for _, row in ipairs(all) do
+        local value = values[row.setting.id or row.name]
+        if value == nil then value = row.setting.default end
+        if value ~= nil then row.setting:SetValue(value) end
+    end
+    if self:CountOn() == 0 then self.open = true end
+end
+
 local function newRow(kind, fields)
     fields.kind = kind
     return setmetatable(fields, Row)
@@ -32,16 +91,22 @@ function Setting:SetValueChangedCallback(callback) self.changed = callback end
 function MonraHubNewAPI()
     local api = { pages = {} }
 
-    local function newPage(title)
-        local page = { title = title, rows = {} }
-        page.layout = { AddInitializer = function(_, row) page.rows[#page.rows + 1] = row end }
-        api.pages[#api.pages + 1] = page
-        return page
-    end
-
     local function add(page, row)
         page.rows[#page.rows + 1] = row
+        if row.kind == "module" then
+            page.module = row
+        elseif page.module then
+            row.module = page.module
+            page.module.members[#page.module.members + 1] = row
+        end
         return row
+    end
+
+    local function newPage(title)
+        local page = { title = title, rows = {} }
+        page.layout = { AddInitializer = function(_, row) add(page, row) end }
+        api.pages[#api.pages + 1] = page
+        return page
     end
 
     local S = { VarType = { Boolean = "boolean", Number = "number", String = "string" } }
@@ -66,13 +131,13 @@ function MonraHubNewAPI()
     end
     function S.RegisterAddOnCategory() end
 
-    function S.RegisterAddOnSetting(_, _, key, saved, _, name, default)
-        return setmetatable({ name = name, default = default,
+    function S.RegisterAddOnSetting(_, variable, key, saved, _, name, default)
+        return setmetatable({ id = variable, name = name, default = default,
             get = function() return saved[key] end,
             set = function(value) saved[key] = value end }, Setting)
     end
-    function S.RegisterProxySetting(_, _, _, name, default, get, set)
-        return setmetatable({ name = name, default = default, get = get, set = set }, Setting)
+    function S.RegisterProxySetting(_, variable, _, name, default, get, set)
+        return setmetatable({ id = variable, name = name, default = default, get = get, set = set }, Setting)
     end
 
     function S.CreateCheckbox(page, setting, tooltip)
@@ -106,6 +171,12 @@ function MonraHubNewAPI()
     end
     function api.CreateSettingsButtonInitializer(name, text, onClick, tooltip)
         return newRow("button", { name = name, text = text, onClick = onClick, tooltip = tooltip })
+    end
+
+    -- hub only: a folding group with its own switch; `key` is unique among all addons (e.g. "qtp.map")
+    -- (`plain`: only folds, no switch of its own; a row with `noSwitch` is left alone by the switch)
+    function api.CreateModuleInitializer(name, tooltip, key, plain)
+        return newRow("module", { name = name, tooltip = tooltip, key = key, plain = plain, open = false, members = {} })
     end
 
     -- hub only: a line of text the player types

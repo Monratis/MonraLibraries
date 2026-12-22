@@ -3,7 +3,7 @@
 ## Category: Monra Addons
 ## Notes: Shared framework for Monra addons: one hub in the Esc menu and auction house prices updated twice a day. /mlib
 ## Author: Monratis
-## Version: 1.1.1
+## Version: 1.2.0
 ## SavedVariables: MonraLibrariesDB
 ## X-Curse-Project-ID: 1889334
 ## IconTexture: Interface/AddOns/MonraLibraries/icon.tga
@@ -11,6 +11,7 @@
 
 Libs\MonraConflictCenter.lua
 Libs\MonraConflicts.lua
+Libs\MonraGamepad.lua
 Libs\HubSettings.lua
 Libs\Hub.lua
 Libs\AHData.lua

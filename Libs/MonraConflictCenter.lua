@@ -755,6 +755,49 @@ function C:Create()
 
     f.pool = {}
     if UISpecialFrames then tinsert(UISpecialFrames, "MonraConflictCenterFrame") end
+    if MonraGamepad and MonraGamepad.AttachNav then
+        local padBar = MonraGamepad.CreatePromptBar(f, {
+            { key = "D-Pad", label = "Move" },
+            { key = "A", label = "Select" },
+            { key = "B", label = "Close" },
+        }, { text = STYLE.text, dim = STYLE.dim, height = 24, below = true })
+        f.gamepadNav = MonraGamepad.AttachNav(f, {
+            promptBar = padBar,
+            ringColor = STYLE.accent,
+            getItems = function()
+                local items = {}
+                if type(f.navButtons) == "table" then
+                    for i = 1, #f.navButtons do
+                        local b = f.navButtons[i]
+                        if b and b:IsShown() then items[#items + 1] = b end
+                    end
+                end
+                if f.reload and f.reload:IsShown() then items[#items + 1] = f.reload end
+                if f.close and f.close:IsShown() then items[#items + 1] = f.close end
+                return items
+            end,
+            startIndex = function() return 1 end,
+            onFocus = function(item)
+                -- the list follows the focus
+                if item == f.reload or item == f.close then return end
+                local top, bodyTop = item:GetTop(), f.body:GetTop()
+                if not (top and bodyTop) then return end
+                local y, height = bodyTop - top, item:GetHeight() or 24
+                local at, view = f.scroll:GetVerticalScroll() or 0, f.viewHeight or 1
+                if y < at + 30 then
+                    ScrollTo(f, y - 30)
+                elseif y + height > at + view - 16 then
+                    ScrollTo(f, y + height - view + 16)
+                end
+            end,
+            onPage = function(delta)
+                if f.scroll then
+                    ScrollTo(f, (f.scroll:GetVerticalScroll() or 0) + delta * 120)
+                end
+            end,
+            onCancel = function() f:Hide() end,
+        })
+    end
     f:Hide()
     self.frame = f
     return f
@@ -1017,6 +1060,7 @@ function C:Refresh(keep)
     end
 
     local y, hi, ri = 0, 0, 0
+    f.navButtons = {}
     for _, g in ipairs(groups) do
         local p = g.provider
         local title = tostring(p.title or p.folder)
@@ -1027,10 +1071,19 @@ function C:Refresh(keep)
         end
         hi = hi + 1
         y = Header(f, hi, y, title, g.open, all, onAll)
+        local forAll = all and f.pool["h" .. hi].all
         for _, item in ipairs(g.items) do
             ri = ri + 1
             y = ChoiceRow(self, f, ri, y, item, true)
+            local r = f.pool["r" .. ri]
+            if r then
+                if r.us then f.navButtons[#f.navButtons + 1] = r.us end
+                if r.them then f.navButtons[#f.navButtons + 1] = r.them end
+                if r.again and r.again:IsShown() then f.navButtons[#f.navButtons + 1] = r.again end
+            end
         end
+        -- last in the group's order: the first A press must not answer every question at once
+        if forAll then f.navButtons[#f.navButtons + 1] = forAll end
         y = y + 8
     end
     if #auto > 0 then
@@ -1066,6 +1119,7 @@ function C:Refresh(keep)
     local reload = self.needReload and true or false
     f.reload:SetShown(reload)
     f.reloadNote:SetShown(reload)
+    if f.gamepadNav then f.gamepadNav.Refresh() end
     return #ask, #chosen, #auto
 end
 
@@ -1151,6 +1205,14 @@ function C:RepairPicks()
     return fixed
 end
 
+-- A window nobody asked for would take the controller's buttons in the middle of play: with the Gamepad
+-- interface the chat line is all, and the player opens the window when it suits them.
+function C:OpenUnasked()
+    local pad = _G.MonraGamepad
+    if pad and pad.IsGamepadStyle and pad.IsGamepadStyle() then return end
+    self:Open()
+end
+
 -- Looks for new questions now: the login line in chat for new notes, the window for a new question (an open window
 -- just shows the new rows). Held back in combat and while a provider is busy.
 function C:Recheck()
@@ -1164,7 +1226,7 @@ function C:Recheck()
     if self.frame and self.frame:IsShown() then
         self:Refresh(true)
     elseif unasked > 0 then
-        self:Open()
+        self:OpenUnasked()
     end
 end
 
@@ -1198,7 +1260,7 @@ function C:OnLogin()
         self.ready = true
         local fixed = self:RepairPicks()
         local unasked = self:Announce()
-        if unasked > 0 or fixed > 0 then self:Open() end
+        if unasked > 0 or fixed > 0 then self:OpenUnasked() end
         if not self.ticker and C_Timer and C_Timer.NewTicker then
             self.ticker = C_Timer.NewTicker(RECHECK_EVERY, function()
                 local center = _G.MonraConflictCenter
@@ -1230,7 +1292,7 @@ if C.events then
                 center:Recheck()
             else
                 local unasked = center:Announce()
-                if unasked > 0 then center:Open() end
+                if unasked > 0 then center:OpenUnasked() end
             end
         end
     end)

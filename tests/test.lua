@@ -50,6 +50,8 @@ do
     local function widget()
         local w = { shown = true, height = 0 }
         return setmetatable(w, { __index = function(_, key)
+            if key == "SetScript" then return function(self, name, fn) rawset(self, "on" .. name, fn) end end
+            if key == "Click" then return function(self) local fn = rawget(self, "onOnClick") if fn then fn(self) end end end
             if key == "CreateTexture" or key == "CreateFontString" then return widget end
             if key == "SetShown" then return function(self, v) self.shown = v end end
             if key == "Show" then return function(self) self.shown = true end end
@@ -72,6 +74,8 @@ do
         accent = { 0, 0, 0 }, text = { 0, 0, 0 }, dim = { 0, 0, 0 }, border = { 0, 0, 0 } } }
     GameMenuFrame = widget()
     GameMenuFrame.Layout = function(self) self.height = 300 end
+    dofile("Libs/MonraGamepad.lua")
+    MonraGamepad.IsGamepadStyle = function() return true end
     dofile("Libs/HubSettings.lua")
     dofile("Libs/Hub.lua")
     MonraHub:AddMenuButton(GameMenuFrame)
@@ -150,6 +154,63 @@ do
     saved.on = true
     MonraHub:ResetPage()
     check("page reset", saved.on, false)
+
+    -- a module folds its rows and switches them together
+    local db = { a = true, b = false, sub = true, marker = "star" }
+    MonraHub:Register("WhoWonThat", function(api)
+        local S = api.Settings
+        local main, layout = S.RegisterVerticalLayoutCategory("x")
+        layout:AddInitializer(api.CreateModuleInitializer("Mod", nil, "t.mod"))
+        local function box(key, default)
+            return S.CreateCheckbox(main, S.RegisterAddOnSetting(main, "T_" .. key, key, db, S.VarType.Boolean, key, default))
+        end
+        local a = box("a", true)
+        box("b", false)
+        box("sub", true):SetParentInitializer(a, function() return db.a end)
+        local pick = S.CreateDropdown(main, S.RegisterAddOnSetting(main, "T_marker", "marker", db, S.VarType.String,
+            "marker", "square"), function() return {} end)
+        pick.offValue = "off"
+    end)
+    MonraHub:Select(2)
+    local mod = MonraHub.page.rows[1]
+    check("folded", MonraHub.page.widgets[2].shown, false)
+    check("on count", table.concat({ mod:CountOn() }, "/"), "2/3")
+    mod:SetOn(false)
+    check("all off", db.a or db.b or db.marker ~= "off", false)
+    check("a child is left alone", db.sub, true)
+    mod:SetOn(true)
+    check("restored", tostring(db.a) .. tostring(db.b) .. db.marker, "truefalsestar")
+    MonraLibrariesDB.modules = nil
+    db.a, db.marker = false, "off"
+    mod:SetOn(true)
+    check("nothing remembered: defaults", tostring(db.a) .. db.marker, "truesquare")
+    check("search finds a folded row", #MonraHub:Find("marker"), 1)
+    MonraHub:Jump(MonraHub:Find("marker")[1])
+    check("jumping to it unfolds", mod.open, true)
+    do
+        local nav = assert(MonraHub.frame.gamepadNav, "nav")
+        db.a, db.b, db.marker = true, false, "star"
+        mod.open = false
+        MonraHub:Select(2)
+        GameMenuFrame.shown = false
+        nav.HandleButton("PADDRIGHT") -- sidebar to the page: the module's line
+        check("on the page", MonraHub.frame.gamepadZone, "page")
+        nav.HandleButton("PAD1")
+        check("A unfolds", mod.open, true)
+        nav.HandleButton("PADDRIGHT")
+        check("right switches off", tostring(db.a) .. db.marker, "falseoff")
+        check("focus stays", nav.GetIndex(), 1)
+        nav.HandleButton("PADDRIGHT")
+        check("right switches back", tostring(db.a) .. db.marker, "truestar")
+        nav.HandleButton("PADDDOWN")
+        nav.HandleButton("PADDDOWN")
+        nav.HandleButton("PAD2")
+        check("B folds first", mod.open, false)
+        check("and stands on the module", nav.GetIndex(), 1)
+        check("still on the page", MonraHub.frame.gamepadZone, "page")
+        nav.HandleButton("PAD2")
+        check("then back to the list", MonraHub.frame.gamepadZone, "sidebar")
+    end
 end
 
 -- an addon's own scan: newer than the published data it wins, the rest comes from the published data, Auctionator is fed

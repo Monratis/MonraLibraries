@@ -1,3 +1,8 @@
+## 1.2.0
+
+- Controller support (new): the hub and the conflict window can be driven with a gamepad, and the Monra addons get a shared helper for it (`/mlib gamepad` shows what is detected).
+- Hub: settings can be grouped into modules that start folded, each with a switch that turns the whole module off.
+
 ## 1.1.1
 
 - Monra addons that scan the auction house can hand their prices over (`MonraAHData.Submit`): they are kept between sessions, answered by `MonraAHData.Price` when newer than the published data, and written to Auctionator's database, so SkillUp and other addons that read Auctionator see them. `/mlib auctionator off` stops the last part.
