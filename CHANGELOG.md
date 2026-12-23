@@ -1,3 +1,7 @@
+## 1.4.1-202612231232
+
+- Auction house prices updated (2026-12-23 12:32 UTC).
+
 ## 1.4.1
 
 - Hub: "Report a bug / idea" on every public addon's page shows the address for a new GitHub issue, ready to copy.
