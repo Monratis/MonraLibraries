@@ -1,3 +1,7 @@
+## 1.4.1.1
+
+- Controller: hint bars and the Monra addons' buttons show the game's pictures for the pad in your hands (Xbox, PlayStation, Switch).
+
 ## 1.4.1
 
 - Hub: "Report a bug / idea" on every public addon's page shows the address for a new GitHub issue, ready to copy.

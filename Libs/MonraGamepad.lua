@@ -22,6 +22,8 @@
 --   MonraGamepad.HasMappedGamepad()  -- boolean (mapped device snapshot present)
 --   MonraGamepad.OnStyleChanged(fn)  -- fn(isGamepad, oldIsGamepad, newStyle, oldStyle) -> unsubscribe()
 --   MonraGamepad.GetStatus()         -- diagnostic table for /mlib gamepad
+--   MonraGamepad.ButtonGlyph(key, size) -> text, isPicture -- the button's picture for the pad in your hands
+--   MonraGamepad.MarkButton(widget, key, opts) -- writes what to press on a button of ours; key nil takes it off
 --   MonraGamepad.CreateFocusRing(parent, color)
 --   MonraGamepad.CreatePromptBar(parent, prompts, style)
 --   MonraGamepad.AttachNav(frame, opts) -- D-pad + A/B/X/Y + LB/RB + LT/RT navigation controller
@@ -276,6 +278,90 @@ function G.CreateFocusRing(parent, color)
     return ring
 end
 
+local BUTTON_NAMES = { PAD1 = "A", PAD2 = "B", PAD3 = "X", PAD4 = "Y", PADBACK = "View", PADFORWARD = "Menu",
+    PADLSHOULDER = "LB", PADRSHOULDER = "RB", PADLTRIGGER = "LT", PADRTRIGGER = "RT" }
+local KEY_OF_NAME = {}
+for key, name in pairs(BUTTON_NAMES) do KEY_OF_NAME[name] = key end
+
+-- The game's own picture of a pad button for the controller in use (Xbox letters, PlayStation shapes, Switch), as
+-- text markup; the button's name where the game gives none. The second result says it is a picture.
+function G.ButtonGlyph(key, size)
+    local icons = _G.InputIconTextureSetUtility
+    if type(icons) == "table" then
+        local ok, atlas = pcall(icons.GetNormalActiveInputIconButtonTexture, key)
+        if ok and type(atlas) == "string" then
+            return ("|A:%s:%d:%d|a"):format(atlas, size or 20, size or 20), true
+        end
+    end
+    return BUTTON_NAMES[key] or key, false
+end
+
+-- The face buttons of a lettered pad are written by us, big and in their colours: the game's pictures of them are
+-- grey on grey at this size. PlayStation shapes and the other buttons stay the game's.
+local FACE = { PAD1 = { "A", 0.45, 0.90, 0.35 }, PAD2 = { "B", 1.00, 0.36, 0.30 }, PAD3 = { "X", 0.40, 0.70, 1.00 },
+    PAD4 = { "Y", 1.00, 0.84, 0.20 } }
+local SWITCH = { PAD1 = "B", PAD2 = "A", PAD3 = "Y", PAD4 = "X" } -- the same places, other letters
+
+local function FaceLetter(key)
+    local face = FACE[key]
+    if not face then return nil end
+    local manager, set = _G.InputDeviceIconSetManager, nil
+    if type(manager) == "table" then
+        local ok, value = pcall(manager.GetActiveInputDeviceIconSet, manager)
+        if ok then set = value end
+    end
+    if set == "Shapes" then return nil end
+    return set == "Reverse" and SWITCH[key] or face[1], face[2], face[3], face[4]
+end
+
+-- What to press, on a button of ours: on its lower right corner, so its icon stays in sight, on a black disc so it
+-- reads over anything. opts.point, opts.x, opts.y move the middle of the mark, opts.size sizes it (the game's button
+-- art has a wide empty rim). A nil key takes the mark off.
+function G.MarkButton(widget, key, opts)
+    if type(widget) ~= "table" or type(widget.CreateFontString) ~= "function" then return end
+    local mark = widget.monraPadMark
+    if not key then
+        if mark then
+            mark.text:Hide()
+            mark.disc:Hide()
+        end
+        return
+    end
+    opts = opts or {}
+    local size = opts.size or 38
+    if not mark then
+        mark = { disc = widget:CreateTexture(nil, "OVERLAY"),
+            text = widget:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge") }
+        mark.text:SetPoint("CENTER", widget, opts.point or "BOTTOMRIGHT", opts.x or -8, opts.y or 7)
+        -- a flat colour cut round by a mask
+        mark.disc:SetColorTexture(0.02, 0.02, 0.03, 0.95)
+        mark.disc:SetPoint("CENTER", mark.text, "CENTER", 0, 0)
+        mark.disc:SetSize(size * 0.68, size * 0.68)
+        if type(widget.CreateMaskTexture) == "function" then
+            local mask = widget:CreateMaskTexture()
+            mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE",
+                "CLAMPTOBLACKADDITIVE")
+            mask:SetAllPoints(mark.disc)
+            mark.disc:AddMaskTexture(mask)
+        end
+        if type(mark.text.SetDrawLayer) == "function" then mark.text:SetDrawLayer("OVERLAY", 7) end
+        if type(mark.text.GetFont) == "function" then
+            local font = mark.text:GetFont()
+            if font then mark.text:SetFont(font, size * 0.6, "THICKOUTLINE") end
+        end
+        widget.monraPadMark = mark
+    end
+    local letter, r, g, b = FaceLetter(key)
+    if letter then
+        mark.text:SetText(letter)
+        mark.text:SetTextColor(r, g, b, 1)
+    else
+        mark.text:SetText((G.ButtonGlyph(key, size)))
+    end
+    mark.text:Show()
+    mark.disc:Show()
+end
+
 -- Renders a horizontal bar of controller button hints (e.g. { { key = "A", label = "Select" }, ... }).
 -- Automatically shows only when MonraGamepad.IsGamepadStyle() is true.
 -- style.below hangs the bar, on its own dark strip, under the window: small windows have no free footer.
@@ -303,8 +389,10 @@ function G.CreatePromptBar(parent, prompts, style)
         local key = tostring(p.key or "")
         local lbl = tostring(p.label or "")
         local col = BADGE_COLORS[key] or dimColor
+        local glyph, picture = key, false
+        if KEY_OF_NAME[key] then glyph, picture = G.ButtonGlyph(KEY_OF_NAME[key], 18) end
 
-        local badgeW = math.max(20, #key * 7 + 10)
+        local badgeW = picture and 20 or math.max(20, #key * 7 + 10)
         local badge = _G.CreateFrame("Frame", nil, bar)
         badge:SetSize(badgeW, 18)
         badge:SetPoint("LEFT", bar, "LEFT", x, 0)
@@ -324,7 +412,12 @@ function G.CreatePromptBar(parent, prompts, style)
 
         local kt = badge:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         kt:SetPoint("CENTER", badge, "CENTER", 0, 0)
-        kt:SetText(key)
+        kt:SetText(picture and glyph or key)
+        if picture then
+            bg:Hide()
+            bTop:Hide()
+            bBot:Hide()
+        end
         if type(kt.SetTextColor) == "function" then
             kt:SetTextColor(col[1], col[2], col[3], 1)
         end

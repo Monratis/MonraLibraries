@@ -437,6 +437,23 @@ do
     _G.InCombatLockdown, _G.SetOverrideBindingClick, _G.ClearOverrideBindings = nil, nil, nil
 end
 
+-- Button pictures: the game's for the pad in use, else the button's name
+do
+    _G.InputIconTextureSetUtility = nil
+    local text, picture = gp.ButtonGlyph("PAD1", 20)
+    check("no pictures: the name", text, "A")
+    check("no pictures: not a picture", picture, false)
+    _G.InputIconTextureSetUtility = { GetNormalActiveInputIconButtonTexture = function(key)
+        assert(key == "PAD1")
+        return "gamepad-ps-cross"
+    end }
+    text, picture = gp.ButtonGlyph("PAD1", 20)
+    check("picture markup", text, "|A:gamepad-ps-cross:20:20|a")
+    check("is a picture", picture, true)
+    check("a button the game has no picture of", (gp.ButtonGlyph("PADBACK", 20)), "View")
+    _G.InputIconTextureSetUtility = nil
+end
+
 if failed > 0 then
     print("FAILURES: " .. failed)
     os.exit(1)
