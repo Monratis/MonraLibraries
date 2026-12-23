@@ -1,3 +1,7 @@
+## 1.4.1
+
+- Hub: "Report a bug / idea" on every public addon's page shows the address for a new GitHub issue, ready to copy.
+
 ## 1.4.0
 
 - A new player sees the Monra addons' setup guides one at a time, not on top of each other.

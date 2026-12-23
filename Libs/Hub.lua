@@ -6,14 +6,14 @@ local NAME, DESCRIPTION = "Monra Addons", "Settings of all Monra addons"
 local ADDONS = {
     { folder = "QuestTrackerPro", title = "Quest Buddy", section = "Gameplay", slash = "QUESTTRACKERPRO", arg = "",
         command = "/qb", window = "up", open = "Upgrades",
-        about = "Quest tracker with routes, map markers, party progress and dungeon reminders.", slug = "qtp" },
+        about = "Quest tracker with routes, map markers, party progress and dungeon reminders.", slug = "qtp", repo = "QuestTrackerPro" },
     { folder = "WhoWonThat", title = "Who Won That", section = "Gameplay", slash = "WHOWONTHAT", arg = "options",
         command = "/wwt", window = "book", open = "Loot book",
-        about = "Every loot roll live, who won it, auto rolls and a dungeon loot summary.", slug = "who-won-that" },
+        about = "Every loot roll live, who won it, auto rolls and a dungeon loot summary.", slug = "who-won-that", repo = "WhowonThat" },
     { folder = "MonraBagSystem", title = "EasyBags", section = "Gameplay", slash = "MONRABAGSYSTEM",
         arg = "options", command = "/eb", window = "", open = "Open bags",
         about = "Bags and bank in one window: categories, auto-sell junk and auto-repair.",
-        slug = "monra-bag-system" },
+        slug = "monra-bag-system", repo = "WowForeverMonraBags" },
     { folder = "MonraUtilities", private = true, title = "Utilities", section = "Tools & Social", slash = "MONRAUTILITIES", arg = "",
         command = "/mu", window = "", open = "Open tools",
         about = "Mount trinkets, disenchanting by price, tailoring and hunter helpers." },
@@ -36,6 +36,7 @@ for i = #ADDONS, 1, -1 do
 end
 
 local CURSE = "https://www.curseforge.com/wow/addons/"
+local GITHUB = "https://github.com/Monratis/" -- CurseForge has no comments on addon pages: reports go to the issues
 
 local Hub = { addons = ADDONS, builders = {}, models = {}, pageOf = {} }
 MonraHub = Hub
@@ -799,7 +800,7 @@ function Hub:LayTabs(pages)
 end
 
 -- The game cannot open a browser: the address is shown selected, to be copied. The window behind is dimmed.
-function Hub:ShowLink(addon)
+function Hub:ShowLink(addon, url)
     local scrim = self.linkScrim
     if not scrim then
         scrim = CreateFrame("Frame", nil, self.frame)
@@ -847,13 +848,18 @@ function Hub:ShowLink(addon)
         close:SetPoint("BOTTOM", 0, 20)
     end
     local box = self.linkBox
-    box.url = CURSE .. addon.slug
+    box.url = url or CURSE .. addon.slug
     box.icon:SetTexture(addonIcon(addon))
     box.title:SetText(addon.title)
     box.edit:SetText(box.url)
     scrim:Show()
     box.edit:SetFocus()
     box.edit:HighlightText()
+end
+
+-- where a player reports a bug or an idea: a new issue in the addon's repository
+function Hub:FeedbackLink(addon)
+    self:ShowLink(addon, GITHUB .. addon.repo .. "/issues/new")
 end
 
 -- "Get it on CurseForge", for an addon that is not installed
@@ -1038,6 +1044,8 @@ function Hub:Select(index) -- 0 is the first page
         or absent and "Not installed." or "Disabled in the AddOns list.")
     if absent or frame.absent then self:ShowAbsent(absent and addon or nil) end
     if self.linkScrim then self.linkScrim:Hide() end
+    -- not on the first page (no addon to report on), for a private addon (no page) or a missing one
+    frame.feedback:SetShown(addon ~= nil and addon.repo ~= nil and not absent)
     frame.mark:SetShown(addon ~= nil and not absent)
     local model = loaded and self:Model(addon.folder)
     local below = TOP + self:LayTabs(model and model.pages or {}) -- the page starts under the tabs
@@ -1249,7 +1257,7 @@ function Hub:BuildGamepad(f)
         f.reset:SetShown(not isPad and page ~= nil and not page.canvas)
         f.reload:ClearAllPoints()
         if isPad then
-            f.reload:SetPoint("TOPRIGHT", f, "TOPRIGHT", -56, -16)
+            f.reload:SetPoint("TOPRIGHT", f, "TOPRIGHT", -250, -16)
         else
             f.reload:SetPoint("LEFT", f.reset, "RIGHT", 12, 0)
         end
@@ -1651,6 +1659,10 @@ function Hub:Build()
 
     local close = button(f, "X", 30, 30, function() f:Hide() end, true)
     close:SetPoint("TOPRIGHT", -16, -16)
+    f.feedback = button(f, "Report a bug / idea", 180, 30, function() Hub:FeedbackLink(ADDONS[Hub.selected]) end,
+        true, "accent")
+    f.feedback:SetPoint("RIGHT", close, "LEFT", -12, 0)
+    f.feedback:Hide()
     f.scroll = CreateFrame("ScrollFrame", nil, f)
     f.scroll:SetPoint("TOPLEFT", LEFT, -TOP - 8)
     f.scroll:SetPoint("BOTTOMRIGHT", -34, FOOT + 6)
