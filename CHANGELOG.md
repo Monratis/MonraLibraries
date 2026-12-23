@@ -1,3 +1,7 @@
+## 1.4.1.1-202612232146
+
+- Auction house prices updated (2026-12-23 21:46 UTC).
+
 ## 1.4.1.1
 
 - Controller: hint bars and the Monra addons' buttons show the game's pictures for the pad in your hands (Xbox, PlayStation, Switch).
