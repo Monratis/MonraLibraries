@@ -28,6 +28,7 @@ jobs:
           for f in *.lua Libs/*.lua Data/*.lua; do luac -p "$f"; done
           lua tests/test.lua
           lua tests/test_gamepad.lua
+          lua tests/test_scale.lua
           python3 tests/test_ah_data.py
 
   publish:
