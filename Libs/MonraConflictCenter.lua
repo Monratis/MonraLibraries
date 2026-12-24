@@ -823,6 +823,7 @@ function C:Create()
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    if MonraScale then MonraScale.Register(f, { fit = true }) end
     f.bg = f:CreateTexture(nil, "BACKGROUND")
     f.bg:SetAllPoints()
     Fill(f.bg, STYLE.bg)
@@ -1232,6 +1233,7 @@ function C:Refresh(keep)
     f.scroll:SetPoint("TOPLEFT", PAD, -head)
     f.scroll:SetPoint("BOTTOMRIGHT", -PAD, FOOT + 10)
     local screen = UIParent and UIParent:GetHeight() or 0
+    screen = screen / (f.GetScale and f:GetScale() or 1) -- in the window's own units
     local room = screen > 0 and (screen - head - FOOT - 10 - 60) or MAXVIEW
     f.viewHeight = math.min(content, MAXVIEW, math.max(120, room))
     f:SetHeight(head + f.viewHeight + 10 + FOOT)

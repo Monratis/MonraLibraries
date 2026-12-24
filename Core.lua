@@ -1,4 +1,4 @@
--- Monra - Libraries: /mlib auctionator on|off (whether scans made by Monra addons are written to Auctionator), /mlib hub opens Monra Addons, /mlib says which auction house data is in use, /mlib <item link> what the item costs there.
+-- Monra - Libraries: /mlib auctionator on|off (whether scans made by Monra addons are written to Auctionator), /mlib hub opens Monra Addons, /mlib wheel on|off puts the Monra addons on the controller's Start menu, /mlib says which auction house data is in use, /mlib <item link> what the item costs there.
 local function money(copper)
     return ("%dg %ds %dc"):format(math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100)
 end
@@ -14,6 +14,21 @@ BINDING_NAME_MONRAGAMEPAD_PASS = "Controller: use Monra panels and pop-ups"
 SLASH_MONRALIBRARIES1 = "/mlib"
 SlashCmdList.MONRALIBRARIES = function(message)
     if message == "hub" then return MonraHub:Toggle() end
+    local size = message and message:match("^size%s+(%S+)")
+    if size then
+        local percent = tonumber((size:gsub("%%", "")))
+        if not percent and size ~= "reset" then return say("/mlib size 70-150, or /mlib size reset") end
+        MonraScale.Set(percent and percent / 100)
+        return say(("window size: %d%%"):format(MonraScale.Get() * 100 + 0.5))
+    end
+    if message == "screen" then
+        local w, h
+        if GetPhysicalScreenSize then w, h = GetPhysicalScreenSize() end
+        return say(("screen %sx%s, UI %dx%d at scale %.2f, DPI scale %s, handheld %s, window size %d%%"):format(
+            tostring(w), tostring(h), UIParent:GetWidth(), UIParent:GetHeight(), UIParent:GetScale(),
+            tostring(GetScreenDPIScale and GetScreenDPIScale()),
+            tostring(PlatformIsHandheld and PlatformIsHandheld()), MonraScale.Get() * 100 + 0.5))
+    end
     if message == "pad" and MonraGamepad then
         if not MonraGamepad.PassPad() then say("no panel or pop-up of a Monra addon to take the pad to.") end
         return
@@ -27,6 +42,12 @@ SlashCmdList.MONRALIBRARIES = function(message)
             tostring(s.hasMappedGamepad),
             s.listeners or 0
         ))
+    end
+    local wheel = message and message:match("^wheel%s+(%a+)")
+    if wheel == "on" or wheel == "off" then
+        MonraLibrariesDB = MonraLibrariesDB or {}
+        MonraLibrariesDB.wheel = wheel == "on"
+        return say("Monra entries on the controller's Start menu: " .. wheel .. ". /reload to apply.")
     end
     local toggle = message and message:match("^auctionator%s+(%a+)")
     if toggle == "on" or toggle == "off" then

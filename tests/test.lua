@@ -52,7 +52,7 @@ do
         return setmetatable(w, { __index = function(_, key)
             if key == "SetScript" then return function(self, name, fn) rawset(self, "on" .. name, fn) end end
             if key == "Click" then return function(self) local fn = rawget(self, "onOnClick") if fn then fn(self) end end end
-            if key == "CreateTexture" or key == "CreateFontString" then return widget end
+            if key == "CreateTexture" or key == "CreateFontString" or key == "CreateMaskTexture" then return widget end
             if key == "SetShown" then return function(self, v) self.shown = v end end
             if key == "Show" then return function(self) self.shown = true end end
             if key == "Hide" then return function(self) self.shown = false end end
@@ -76,6 +76,7 @@ do
     GameMenuFrame.Layout = function(self) self.height = 300 end
     dofile("Libs/MonraGamepad.lua")
     MonraGamepad.IsGamepadStyle = function() return true end
+    dofile("Libs/MonraScale.lua")
     dofile("Libs/HubSettings.lua")
     dofile("Libs/Hub.lua")
     MonraHub:AddMenuButton(GameMenuFrame)
@@ -86,15 +87,13 @@ do
     SlashCmdList.WHOWONTHAT = function(arg) asked = arg end
     SlashCmdList.MONRALIBRARIES("hub")
     check("hub shown", MonraHub.frame.shown, true)
-    check("starts at home", MonraHub.selected, 0)
     local folders = {}
     for i, addon in ipairs(MonraHub.addons) do folders[addon.folder] = i end
-    check("a private addon that is there is listed", folders.MonraUtilities ~= nil, true)
-    check("a private addon that is not there is not", folders.PrivateFriendsList, nil)
-    check("a missing public addon gets the store button", MonraHub.frame.cards[1].store ~= nil, true)
-    check("an installed one does not", MonraHub.frame.cards[2].store, nil)
+    check("starts at the first addon there is", MonraHub.selected, folders.WhoWonThat)
+    check("on its page, not its settings", MonraHub.view, "home")
+    check("one emblem per addon, and the shared settings", #MonraHub.frame.tabs, #MonraHub.addons)
     MonraHub:Select(1)
-    check("store button on its page", MonraHub.frame.store.shown, true)
+    check("a missing public addon gets the store button", MonraHub.frame.store.shown, true)
     MonraHub:ShowLink(MonraHub.frame.store.addon)
     check("link", MonraHub.linkBox.url, "https://www.curseforge.com/wow/addons/qtp")
     check("no report button for a missing addon", MonraHub.frame.feedback.shown, false)
@@ -105,8 +104,8 @@ do
     check("report link", MonraHub.linkBox.url, "https://github.com/Monratis/WhowonThat/issues/new")
     MonraHub:Select(folders.MonraUtilities)
     check("no report button for a private addon", MonraHub.frame.feedback.shown, false)
-    MonraHub:Select(0)
-    check("no report button on the first page", MonraHub.frame.feedback.shown, false)
+    MonraHub:Select(folders.MonraLibraries)
+    check("the shared settings go straight to their lines", MonraHub.view, "settings")
     MonraHub:Select(2)
     MonraHub:OpenAddon(1)
     check("missing addon does nothing", MonraHub.frame.shown, true)
@@ -136,7 +135,7 @@ do
         S.RegisterCanvasLayoutSubcategory(main, canvas, "Canvas")
     end)
     MonraHub:Open()
-    MonraHub:Select(2)
+    MonraHub:Select(2, "settings")
     local page = MonraHub.page
     check("rows drawn", #page.widgets, 5)
     check("child greyed", page.rows[3].applies(), false)
@@ -145,12 +144,18 @@ do
     MonraHub:Refresh()
     check("saved", saved.on, true)
     check("told", told, 1)
-    check("search", #MonraHub:Find("size"), 1)
+    check("search", #MonraHub:Find("size"), 2) -- the addon's and the shared window size
     MonraHub.frame.results.buttons = {}
     MonraHub:ShowResults("si")
     check("the typed letters are coloured", MonraHub.frame.results.buttons[1].result.label, "Size")
-    check("the places left empty get the cards", MonraHub:InfoCard(MonraHub.frame.home, 6) ~= nil, true)
-    check("price age on the card", MonraHub:PriceLine(true):find("Auction prices", 1, true), nil)
+    check("price age, short", MonraHub:PriceLine(true):find("Auction prices", 1, true), nil)
+    MonraHub:SetInfo("WhoWonThat", function() return "Last loot", { { "Helm", "won", "87" } } end)
+    MonraHub:Select(2)
+    check("a card from the addon", MonraHub.frame.home.card.shown, true)
+    check("a main switch needs its setting", MonraHub.frame.home.rows[1].shown, false)
+    MonraHub:SetInfo("WhoWonThat", function() end)
+    MonraHub:Select(2)
+    check("nothing to say: no card", MonraHub.frame.home.card.shown, false)
     MonraHub:Jump(MonraHub:Find("size")[1])
     check("jumped", MonraHub.page, model.pages[1])
     MonraHub:ShowPage(2)
@@ -158,7 +163,7 @@ do
     MonraHub:OpenAddon(2)
     check("own window asked", asked, "book")
     MonraHub:Open()
-    MonraHub:Select(2)
+    MonraHub:Select(2, "settings")
     MonraHub:ShowPage(1)
     saved.on = true
     MonraHub:ResetPage()
@@ -180,7 +185,7 @@ do
             "marker", "square"), function() return {} end)
         pick.offValue = "off"
     end)
-    MonraHub:Select(2)
+    MonraHub:Select(2, "settings")
     local mod = MonraHub.page.rows[1]
     check("folded", MonraHub.page.widgets[2].shown, false)
     check("on count", table.concat({ mod:CountOn() }, "/"), "2/3")
@@ -215,9 +220,8 @@ do
         local nav = assert(MonraHub.frame.gamepadNav, "nav")
         db.a, db.b, db.marker = true, false, "star"
         mod.open = false
-        MonraHub:Select(2)
+        MonraHub:Select(2, "settings")
         GameMenuFrame.shown = false
-        nav.HandleButton("PADDRIGHT") -- sidebar to the page: the module's line
         check("on the page", MonraHub.frame.gamepadZone, "page")
         nav.HandleButton("PAD1")
         check("A unfolds", mod.open, true)
@@ -233,7 +237,15 @@ do
         check("and stands on the module", nav.GetIndex(), 1)
         check("still on the page", MonraHub.frame.gamepadZone, "page")
         nav.HandleButton("PAD2")
-        check("then back to the list", MonraHub.frame.gamepadZone, "sidebar")
+        check("then back to the addon's page", MonraHub.view .. MonraHub.frame.gamepadZone, "homehome")
+        nav.HandleButton("PAD2")
+        check("then to the emblems", MonraHub.frame.gamepadZone, "top")
+        nav.HandleButton("PADDRIGHT")
+        check("the D-pad walks the emblems", MonraHub.selected, 3)
+        nav.HandleButton("PADDDOWN")
+        check("down into the page", MonraHub.frame.gamepadZone, "home")
+        nav.HandleButton("PADDUP")
+        check("up to the emblems", MonraHub.frame.gamepadZone, "top")
     end
 end
 

@@ -279,7 +279,8 @@ function G.CreateFocusRing(parent, color)
 end
 
 local BUTTON_NAMES = { PAD1 = "A", PAD2 = "B", PAD3 = "X", PAD4 = "Y", PADBACK = "View", PADFORWARD = "Menu",
-    PADLSHOULDER = "LB", PADRSHOULDER = "RB", PADLTRIGGER = "LT", PADRTRIGGER = "RT" }
+    PADLSHOULDER = "LB", PADRSHOULDER = "RB", PADLTRIGGER = "LT", PADRTRIGGER = "RT",
+    PADDLEFT = "<", PADDRIGHT = ">" }
 local KEY_OF_NAME = {}
 for key, name in pairs(BUTTON_NAMES) do KEY_OF_NAME[name] = key end
 

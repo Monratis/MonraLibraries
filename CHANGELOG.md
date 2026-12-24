@@ -1,3 +1,23 @@
+## 1.4.1.5
+
+- Monra Addons has a slimmer top: the name and search in one row, the addons as tabs under it, with close-ups of their emblems.
+- Monra Addons reads better: larger text, taller lines, every switch says On or Off, the help has wider line spacing.
+- With a controller the help panel follows the focus, B closes the link box, RB on "All addons" goes to the first addon.
+- Monra Addons has a new look, made for mouse and keyboard first: the addons' emblems on top, a painted page for each with its main switches, and all its settings behind "All settings", with the help for a setting beside the list. A controller works on the same window.
+- "All addons" now also holds writing scan prices to Auctionator (until now a chat command only).
+
+## 1.4.1.4
+
+- Sounds for Monra addons: a shared list of win and no-win sounds from the game, with an "Off" choice and a speaker button to hear the pick (used by Who Won That 4.29.19.3).
+
+## 1.4.1.3
+
+- Window size: one setting for all Monra addons (70-150%), in the hub under "All addons" or with /mlib size 120. Windows no longer grow past the screen.
+
+## 1.4.1.2
+
+- Controller, experimental and off by default: /mlib wheel on (then /reload) puts the Monra addons on the third page of the Start menu wheel.
+
 ## 1.4.1.1
 
 - Controller: hint bars and the Monra addons' buttons show the game's pictures for the pad in your hands (Xbox, PlayStation, Switch).
