@@ -1,3 +1,7 @@
+## 1.4.1.7-202612241122
+
+- Auction house prices updated (2026-12-24 11:22 UTC).
+
 ## 1.4.1.7
 
 - With a controller, closing "Who does what" goes back to Monra Addons.
