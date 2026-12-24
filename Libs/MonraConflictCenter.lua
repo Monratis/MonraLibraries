@@ -24,7 +24,7 @@
 -- The center asks on its own about an EllesmereUI module and a whole addon made for the same job (MODULE_PAIRS).
 -- Automatic rows of several addons about the same feature and owner are shown as one line.
 -- Contract: D:\ai\INTEGRATION_CONTRACT.md, "Conflict handling".
-local MINOR = 6
+local MINOR = 7
 
 local old = _G.MonraConflictCenter
 if type(old) == "table" and (tonumber(old.minor) or 0) >= MINOR then return end
@@ -810,6 +810,72 @@ local function CreateScrollBar(f)
     f.track:Hide()
 end
 
+local function ShowNote(r)
+    if not (GameTooltip and r.tip) then return end
+    GameTooltip:SetOwner(r, "ANCHOR_RIGHT")
+    GameTooltip:SetText(r.tip, 1, 1, 1, 1, true)
+    GameTooltip:Show()
+end
+
+local function HideNote()
+    if GameTooltip then GameTooltip:Hide() end
+end
+
+---------------------------------------------------------------------------
+-- Controller: up and down move by whole lines, the pad's buttons act on the focused line and are drawn on what
+-- they press.
+---------------------------------------------------------------------------
+
+local function Unmark(f)
+    local pad = _G.MonraGamepad
+    for i, widget in ipairs(f.padMarked or {}) do
+        if pad and pad.MarkButton then pad.MarkButton(widget, nil) end
+        f.padMarked[i] = nil
+    end
+end
+
+local function Mark(f, widget, key, point, x, size)
+    local pad = _G.MonraGamepad
+    if not (widget and widget:IsShown() and pad and pad.MarkButton) then return end
+    pad.MarkButton(widget, key, { point = point, x = x, y = 0, size = size or 22 })
+    f.padMarked = f.padMarked or {}
+    f.padMarked[#f.padMarked + 1] = widget
+end
+
+-- The marks that stay whatever has the focus, then those of the focused line.
+local function MarkFocus(f, row)
+    Unmark(f)
+    local pad = _G.MonraGamepad
+    if not (pad and pad.IsGamepadStyle and pad.IsGamepadStyle()) then return end
+    Mark(f, f.close, "PAD2", "LEFT", 14)
+    local data = row and row.pad
+    if not data then return end
+    if data.choice then
+        Mark(f, row.us, "PADDLEFT", "LEFT", 14, 32)
+        Mark(f, row.them, "PADDRIGHT", "RIGHT", -14, 32)
+        Mark(f, row.again, "PAD4", "LEFT", -8)
+    end
+    Mark(f, data.all, "PAD3", "LEFT", -8)
+end
+
+local function Click(button)
+    local onClick = button and button:IsShown() and button:GetScript("OnClick")
+    if onClick then onClick(button, "LeftButton") end
+end
+
+-- Puts the focused line in view, with its section's caption when it is the first one under it.
+local function ShowLine(f, row)
+    local top, bodyTop = row:GetTop(), f.body:GetTop()
+    if not (top and bodyTop) then return end
+    local y, height = bodyTop - top, row:GetHeight() or 24
+    local at, view = f.scroll:GetVerticalScroll() or 0, f.viewHeight or 1
+    if y < at + 32 then
+        ScrollTo(f, y - 32)
+    elseif y + height > at + view - 16 then
+        ScrollTo(f, y + height - view + 16)
+    end
+end
+
 function C:Create()
     if self.frame then return self.frame end
     local f = CreateFrame("Frame", "MonraConflictCenterFrame", UIParent)
@@ -879,46 +945,74 @@ function C:Create()
     if UISpecialFrames then tinsert(UISpecialFrames, "MonraConflictCenterFrame") end
     if MonraGamepad and MonraGamepad.AttachNav then
         local padBar = MonraGamepad.CreatePromptBar(f, {
-            { key = "D-Pad", label = "Move" },
-            { key = "A", label = "Select" },
+            { key = "D-Pad", label = "Move / pick" },
+            { key = "A", label = "Switch" },
+            { key = "X", label = "All for this addon" },
+            { key = "Y", label = "Ask again" },
+            { key = "LB", label = "Previous" },
+            { key = "RB", label = "Next section" },
             { key = "B", label = "Close" },
         }, { text = STYLE.text, dim = STYLE.dim, height = 24, below = true })
+        local hovered
+        local function Hover(row)
+            if hovered and hovered ~= row then HideNote() end
+            hovered = row
+            if row and row.tip then ShowNote(row) end
+        end
         f.gamepadNav = MonraGamepad.AttachNav(f, {
             promptBar = padBar,
             ringColor = STYLE.accent,
             getItems = function()
                 local items = {}
-                if type(f.navButtons) == "table" then
-                    for i = 1, #f.navButtons do
-                        local b = f.navButtons[i]
-                        if b and b:IsShown() then items[#items + 1] = b end
-                    end
-                end
-                if f.reload and f.reload:IsShown() then items[#items + 1] = f.reload end
-                if f.close and f.close:IsShown() then items[#items + 1] = f.close end
+                for i = 1, #(f.padLines or {}) do items[i] = f.padLines[i] end
+                if f.reload:IsShown() then items[#items + 1] = f.reload end
                 return items
             end,
             startIndex = function() return 1 end,
             onFocus = function(item)
-                -- the list follows the focus
-                if item == f.reload or item == f.close then return end
-                local top, bodyTop = item:GetTop(), f.body:GetTop()
-                if not (top and bodyTop) then return end
-                local y, height = bodyTop - top, item:GetHeight() or 24
-                local at, view = f.scroll:GetVerticalScroll() or 0, f.viewHeight or 1
-                if y < at + 30 then
-                    ScrollTo(f, y - 30)
-                elseif y + height > at + view - 16 then
-                    ScrollTo(f, y + height - view + 16)
+                if item ~= f.reload then ShowLine(f, item) end
+                MarkFocus(f, item)
+                Hover(item)
+            end,
+            onMove = function(dir)
+                if dir ~= "LEFT" and dir ~= "RIGHT" then return false end
+                local item = f.padLines[f.gamepadNav.GetIndex()]
+                if item and item.pad.choice then
+                    local side = dir == "LEFT" and item.us or item.them
+                    if not side.selected then Click(side) end
+                end
+                return true
+            end,
+            onConfirm = function(item)
+                if item == f.reload then
+                    Click(item)
+                elseif item.pad.choice then
+                    Click(item.us.selected and item.them or item.us)
+                end
+            end,
+            onX = function(item) if item and item.pad then Click(item.pad.all) end end,
+            onY = function(item) if item and item.pad and item.pad.choice then Click(item.again) end end,
+            onTab = function(delta)
+                local lines, at = f.padLines, f.gamepadNav.GetIndex()
+                local here = lines[at] and lines[at].pad.section or (delta > 0 and math.huge or 0)
+                local want = here + delta
+                if delta > 0 and want > (f.padSections or 0) then want = 1 end
+                if delta < 0 and want < 1 then want = f.padSections or 1 end
+                for i = 1, #lines do
+                    if lines[i].pad.section == want then return f.gamepadNav.SetIndex(i) end
                 end
             end,
             onPage = function(delta)
-                if f.scroll then
-                    ScrollTo(f, (f.scroll:GetVerticalScroll() or 0) + delta * 120)
-                end
+                ScrollTo(f, (f.scroll:GetVerticalScroll() or 0) + delta * 120)
             end,
             onCancel = function() f:Hide() end,
         })
+        f:HookScript("OnHide", function() Unmark(f); Hover(nil) end)
+        if MonraGamepad.OnStyleChanged then
+            MonraGamepad.OnStyleChanged(function(isPad)
+                if not isPad then Unmark(f); Hover(nil) end
+            end)
+        end
     end
     f:Hide()
     self.frame = f
@@ -1073,17 +1167,6 @@ local function ChoiceRow(center, f, i, y, item, open)
     return y + h + 6
 end
 
-local function ShowNote(r)
-    if not (GameTooltip and r.tip) then return end
-    GameTooltip:SetOwner(r, "ANCHOR_RIGHT")
-    GameTooltip:SetText(r.tip, 1, 1, 1, 1, true)
-    GameTooltip:Show()
-end
-
-local function HideNote()
-    if GameTooltip then GameTooltip:Hide() end
-end
-
 -- An automatic one: one line, the feature on the left, who does it (and instead of whom) on the right; the
 -- providers' notes in a tooltip.
 local function AutoRow(f, i, y, item, odd)
@@ -1136,6 +1219,7 @@ function C:Refresh(keep)
         w:Hide()
         if w.label and w.label.SetWordWrap then w.label:SetWordWrap(true) end
     end
+    Unmark(f)
     local ask, chosen, auto = self:Collect()
     local items = {}
     for _, list in ipairs({ ask, chosen }) do
@@ -1182,7 +1266,7 @@ function C:Refresh(keep)
     end
 
     local y, hi, ri = 0, 0, 0
-    f.navButtons = {}
+    f.padLines, f.padSections = {}, 0
     for _, g in ipairs(groups) do
         local p = g.provider
         local title = tostring(p.title or p.folder)
@@ -1194,26 +1278,26 @@ function C:Refresh(keep)
         hi = hi + 1
         y = Header(f, hi, y, title, g.open, all, onAll)
         local forAll = all and f.pool["h" .. hi].all
+        f.padSections = f.padSections + 1
         for _, item in ipairs(g.items) do
             ri = ri + 1
             y = ChoiceRow(self, f, ri, y, item, true)
             local r = f.pool["r" .. ri]
-            if r then
-                if r.us then f.navButtons[#f.navButtons + 1] = r.us end
-                if r.them then f.navButtons[#f.navButtons + 1] = r.them end
-                if r.again and r.again:IsShown() then f.navButtons[#f.navButtons + 1] = r.again end
-            end
+            r.pad = { choice = true, section = f.padSections, all = forAll or nil }
+            f.padLines[#f.padLines + 1] = r
         end
-        -- last in the group's order: the first A press must not answer every question at once
-        if forAll then f.navButtons[#f.navButtons + 1] = forAll end
         y = y + 8
     end
     if #auto > 0 then
         hi = hi + 1
         y = Header(f, hi, y, T("auto"), #auto)
+        f.padSections = f.padSections + 1
         for n, item in ipairs(auto) do
             ri = ri + 1
             y = AutoRow(f, ri, y, item, n % 2 == 1)
+            local r = f.pool["r" .. ri]
+            r.pad = { section = f.padSections }
+            f.padLines[#f.padLines + 1] = r
         end
         y = y + 8
     end

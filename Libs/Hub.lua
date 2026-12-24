@@ -453,7 +453,7 @@ function BUILD.module(parent, row, width)
         arrow:SetText(row.open and "v" or ">")
         local hint = all > 1 and on .. " of " .. all .. " on" or ""
         if all > 0 and MonraGamepad and MonraGamepad.IsGamepadStyle() then
-            hint = hint .. "   D-pad right: on / off"
+            hint = hint .. "   D-pad left / right: off / on"
         end
         count:SetText(hint)
         box:SetShown(all > 0)
@@ -924,7 +924,9 @@ function Hub:ShowLink(addon, url)
         box.title:SetPoint("TOPLEFT", 72, -23)
         local hint = text(box, "GameFontHighlightSmall", DIM)
         hint:SetPoint("TOPLEFT", 72, -44)
-        hint:SetText("Press Ctrl+C, then paste it in your browser.")
+        hint:SetWidth(408)
+        hint:SetWordWrap(true)
+        box.hint = hint
         local edit = CreateFrame("EditBox", nil, box)
         box.edit = edit
         edit:SetSize(460, 32)
@@ -945,14 +947,22 @@ function Hub:ShowLink(addon, url)
         edit:SetScript("OnEscapePressed", function() scrim:Hide() end)
         local close = button(box, "Done", 140, 30, function() scrim:Hide() end, true)
         close:SetPoint("BOTTOM", 0, 20)
+        box.done = close
     end
     local box = self.linkBox
     box.url = url or CURSE .. addon.slug
     box.icon:SetTexture(addonIcon(addon))
     box.title:SetText(addon.title)
     box.edit:SetText(box.url)
+    local pad = MonraGamepad and MonraGamepad.IsGamepadStyle()
+    box.hint:SetText(pad and "Type this address on your phone or computer."
+        or "Press Ctrl+C, then paste it in your browser.")
+    if MonraGamepad and MonraGamepad.MarkButton then
+        MonraGamepad.MarkButton(box.done, pad and "PAD2" or nil, { point = "LEFT", x = 16, y = 0, size = 22 })
+    end
     scrim:Show()
-    box.edit:SetFocus()
+    -- (with a controller there is nothing to copy, and a box that has the keyboard would raise one on screen)
+    if not pad then box.edit:SetFocus() end
     box.edit:HighlightText()
 end
 
@@ -1321,7 +1331,7 @@ function Hub:SyncFooter()
     local home, page = self.view == "home", self.page
     f.hint:SetShown(not pad and home)
     f.conflicts:SetShown(not pad)
-    f.reset:SetShown(not pad and not home and page ~= nil and not page.canvas)
+    f.reset:SetShown(not home and page ~= nil and not page.canvas)
     f.done:SetShown(not pad)
     f.conflicts:ClearAllPoints()
     if home then
@@ -1329,8 +1339,16 @@ function Hub:SyncFooter()
     else
         f.conflicts:SetPoint("BOTTOMLEFT", LEFT, 10)
     end
-    f.reload:ClearAllPoints()
+    f.reset:ClearAllPoints()
     if pad then
+        f.reset:SetPoint("BOTTOMRIGHT", -LEFT, 10) -- the hints have the left
+    else
+        f.reset:SetPoint("LEFT", f.conflicts, "RIGHT", 10, 0)
+    end
+    f.reload:ClearAllPoints()
+    if pad and f.reset:IsShown() then
+        f.reload:SetPoint("RIGHT", f.reset, "LEFT", -10, 0)
+    elseif pad then
         f.reload:SetPoint("BOTTOMRIGHT", -LEFT, 10)
     elseif home then
         f.reload:SetPoint("RIGHT", f.conflicts, "LEFT", -10, 0)
@@ -1476,9 +1494,22 @@ function Hub:Run(action)
     end
 end
 
+-- "Who does what" takes the window's place; closing it brings Monra Addons back.
 function Hub:OpenConflicts()
     self.frame:Hide()
     MonraConflictCenter:Open()
+    local window = MonraConflictCenter.frame
+    if not (window and window.HookScript) then return end
+    self.fromConflicts = true
+    if window.monraBackHooked then return end
+    window.monraBackHooked = true
+    window:HookScript("OnHide", function(closed)
+        -- (still shown: all of the UI was hidden, not this window)
+        if not Hub.fromConflicts or closed:IsShown() then return end
+        Hub.fromConflicts = nil
+        -- a frame later: the Esc that closed it must not close this one too
+        C_Timer.After(0, function() Hub:Open() end)
+    end)
 end
 
 function Hub:NeedReload()
@@ -1566,18 +1597,27 @@ end
 -- Controller navigation: the emblems on top ("top"), what an addon's page offers ("home") or the lines of its
 -- settings ("page"), and over them the list of a dropdown while one is open.
 function Hub:BuildGamepad(f)
-    local padBar = MonraGamepad.CreatePromptBar(f, {
-        { key = "LB/RB", label = "Addon / tab" },
-        { key = "LT/RT", label = "Scroll" },
-        { key = "A", label = "Select" },
-        { key = "B", label = "Back" },
-        { key = "X", label = "Conflicts" },
-        { key = "Y", label = "Open" },
-    }, { text = STYLE.text, dim = DIM, height = 24 })
-    if padBar then
-        if padBar.SetScale then padBar:SetScale(1.3) end -- the shared bar's text is small for a window this size
-        padBar:SetPoint("BOTTOMLEFT", LEFT / 1.3, 10) -- (offsets grow with the scale)
-        f.padBar = padBar
+    -- the hints follow what has the focus: one bar for each set of them, made when first needed
+    local padBar = CreateFrame("Frame", nil, f)
+    padBar:SetSize(10, 24)
+    if padBar.SetScale then padBar:SetScale(1.3) end -- the shared bar's text is small for a window this size
+    padBar:SetPoint("BOTTOMLEFT", LEFT / 1.3, 10) -- (offsets grow with the scale)
+    f.padBar = padBar
+    local bars, shownBar = {}, nil
+    local function showHints(prompts)
+        local words = {}
+        for i, prompt in ipairs(prompts) do words[i] = prompt.key .. " " .. prompt.label end
+        local id = table.concat(words, "|")
+        local bar = bars[id]
+        if not bar then
+            bar = MonraGamepad.CreatePromptBar(padBar, prompts, { text = STYLE.text, dim = DIM, height = 24 })
+            if not bar then return end
+            bar:SetPoint("LEFT", padBar, "LEFT")
+            bars[id] = bar
+        end
+        if shownBar and shownBar ~= bar then shownBar:Hide() end
+        shownBar, f.padHints = bar, id
+        bar:Show()
     end
 
     local navZone, pageIdx = "top", 1
@@ -1620,6 +1660,11 @@ function Hub:BuildGamepad(f)
         end
     end
 
+    local function popup()
+        local scrim = Hub.linkScrim
+        return scrim and scrim:IsShown() and Hub.linkBox.done or nil
+    end
+
     local function pageRows()
         local page = Hub.page
         if page and page.canvas then
@@ -1632,18 +1677,37 @@ function Hub:BuildGamepad(f)
         for _, w in ipairs(page.widgets) do
             if w.row and w.row.kind ~= "header" and w.control and w:IsShown() then out[#out + 1] = w end
         end
-        if #out > 0 and f.reload:IsShown() then out[#out + 1] = f.reload end
+        if #out > 0 then
+            if f.reset:IsShown() then out[#out + 1] = f.reset end
+            if f.reload:IsShown() then out[#out + 1] = f.reload end
+        end
         return out
+    end
+
+    -- the front page as it stands on screen: a list of lines, each with what is side by side on it
+    local function homeLines()
+        local lines = {}
+        local function line(...)
+            local shown = {}
+            for i = 1, select("#", ...) do
+                local b = select(i, ...)
+                if b and b:IsShown() then shown[#shown + 1] = b end
+            end
+            if #shown > 0 then lines[#lines + 1] = shown end
+        end
+        local home = f.home
+        line(f.feedback) -- at the top right, over the lines
+        for _, row in ipairs(home.rows) do line(row) end
+        line(home.open, home.settings, f.store)
+        line(f.ribbon.choose, f.ribbon.all)
+        line(f.reload)
+        return lines
     end
 
     local function homeItems()
         local out = {}
-        local home = f.home
-        for _, line in ipairs(home.rows) do
-            if line:IsShown() then out[#out + 1] = line end
-        end
-        for _, b in ipairs({ home.open, home.settings, f.store, f.feedback, f.ribbon.choose, f.ribbon.all, f.reload }) do
-            if b:IsShown() then out[#out + 1] = b end
+        for _, line in ipairs(homeLines()) do
+            for _, b in ipairs(line) do out[#out + 1] = b end
         end
         return out
     end
@@ -1654,6 +1718,8 @@ function Hub:BuildGamepad(f)
     end
 
     local function currentItems()
+        local done = popup()
+        if done then return { done } end
         local menu = openMenu()
         if menu then return menu.buttons end
         if navZone ~= "top" then
@@ -1671,7 +1737,8 @@ function Hub:BuildGamepad(f)
         if #items == 0 then return false end
         setZone(zone)
         pageIdx = 1
-        nav.SetIndex(1)
+        -- the front page is entered on its first line, not on the report button above it
+        nav.SetIndex(zone == "home" and items[1] == f.feedback and #items > 1 and 2 or 1)
         return true
     end
 
@@ -1717,6 +1784,59 @@ function Hub:BuildGamepad(f)
         marked = control
     end
 
+    -- a switch or a module's line: D-pad left turns it off, right turns it on
+    local function switchTo(item, on)
+        local row = item and item.row
+        if not row then return false end
+        if row.kind == "module" then
+            local count, all = row:CountOn()
+            if all > 0 and (count > 0) ~= on then item.switch:Click("LeftButton") end
+        elseif row.kind == "checkbox" then
+            if (row.setting:GetValue() and true or false) ~= on then item.control:Click("LeftButton") end
+        else
+            return false
+        end
+        return true
+    end
+
+    local function syncHints()
+        if not (nav and f:IsShown() and MonraGamepad.IsGamepadStyle()) then return end
+        local prompts = {}
+        local function add(key, label) prompts[#prompts + 1] = { key = key, label = label } end
+        if popup() then
+            add("A", "Close")
+            add("B", "Close")
+            return showHints(prompts)
+        end
+        if openMenu() then
+            add("A", "Select")
+            add("B", "Back")
+            return showHints(prompts)
+        end
+        local item = navZone ~= "top" and currentItems()[nav.GetIndex()] or nil
+        local kind = item and item.row and item.row.kind
+        local tabs = 0
+        for _, tab in ipairs(f.pageTabs) do
+            if tab:IsShown() then tabs = tabs + 1 end
+        end
+        add("LB/RB", navZone == "page" and tabs > 1 and "Tab" or "Addon")
+        local body = Hub.view == "settings" and Hub.page and Hub.page.frame
+        if body and (body:GetHeight() or 0) > (f.scroll:GetHeight() or 0) then add("LT/RT", "Scroll") end
+        if kind == "checkbox" or kind == "module" then
+            add("D-Pad", "Off / On")
+        elseif kind == "slider" then
+            add("D-Pad", "Change")
+        end
+        add("A", kind == "module" and "Unfold / fold" or kind == "checkbox" and "Switch" or "Select")
+        add("B", navZone == "top" and "Close" or "Back")
+        add("X", "Who does what")
+        local addon = ADDONS[Hub.selected or 1]
+        if addon and not addon.shared and isLoaded(addon.folder) and SlashCmdList[addon.slash] then
+            add("Y", addon.open or "Open")
+        end
+        showHints(prompts)
+    end
+
     nav = MonraGamepad.AttachNav(f, {
         promptBar = padBar,
         ringColor = STYLE.accent,
@@ -1730,6 +1850,7 @@ function Hub:BuildGamepad(f)
             return math.min(Hub.selected or 1, TILES)
         end,
         onMove = function(dir)
+            if popup() then return true end
             local menu = openMenu()
             if menu then
                 -- left and right jump between the columns of a long list
@@ -1747,11 +1868,34 @@ function Hub:BuildGamepad(f)
                 if dir == "DOWN" then return toContent() end
                 return dir == "UP" -- AttachNav walks the emblems left and right
             end
+            if navZone == "home" then
+                local lines, at, index = homeLines(), nav.GetIndex(), 0
+                for n, line in ipairs(lines) do
+                    for column, item in ipairs(line) do
+                        if index + column == at then
+                            if dir == "LEFT" or dir == "RIGHT" then
+                                local to = column + (dir == "RIGHT" and 1 or -1)
+                                if not switchTo(item, dir == "RIGHT") and line[to] then
+                                    nav.SetIndex(index + to)
+                                end
+                            elseif dir == "UP" and n == 1 then
+                                toTop()
+                            elseif dir == "UP" then
+                                nav.SetIndex(index - #lines[n - 1] + 1)
+                            elseif lines[n + 1] then
+                                nav.SetIndex(index + #line + 1)
+                            end
+                            return true
+                        end
+                    end
+                    index = index + #line
+                end
+                return false
+            end
             if dir == "UP" and nav.GetIndex() == 1 then
                 toTop()
                 return true
             end
-            if navZone == "home" then return false end
             local item = pageRows()[nav.GetIndex()]
             if item and not item.row and item.GetObjectType and item:GetObjectType() == "Slider"
                 and (dir == "LEFT" or dir == "RIGHT") then
@@ -1763,23 +1907,25 @@ function Hub:BuildGamepad(f)
                 item.step(dir == "LEFT" and -1 or 1)
                 return true
             end
+            if (dir == "LEFT" or dir == "RIGHT") and switchTo(item, dir == "RIGHT") then return true end
             if dir == "LEFT" then
                 adjustSlider(item, -1)
                 return true
             elseif dir == "RIGHT" then
-                -- on a module's line: its switch (A folds and unfolds it)
-                if item and item.row and item.row.kind == "module" then
-                    item.switch:Click("LeftButton")
-                else
-                    adjustSlider(item, 1)
-                end
+                adjustSlider(item, 1)
                 return true
             end
             return false
         end,
         onFocus = function(item, idx)
             markSlider(item)
-            if openMenu() then return end
+            syncHints()
+            if openMenu() or popup() then return end
+            -- moved off the reset button: it asks again the next time
+            if item ~= f.reset and f.reset.sure then
+                f.reset.sure = false
+                f.reset.label:SetText(Hub:ResetText())
+            end
             if navZone == "page" then
                 pageIdx = idx
                 scrollToRow(item)
@@ -1790,7 +1936,7 @@ function Hub:BuildGamepad(f)
             end
         end,
         onConfirm = function(item)
-            if openMenu() then
+            if popup() or openMenu() then
                 item:Click("LeftButton")
             elseif navZone == "top" then
                 toContent()
@@ -1814,6 +1960,7 @@ function Hub:BuildGamepad(f)
             end
         end,
         onTab = function(delta)
+            if popup() then return end
             if openMenu() then Hub.menu:Hide() end
             local tabs = 0
             for _, tab in ipairs(f.pageTabs) do
@@ -1833,7 +1980,7 @@ function Hub:BuildGamepad(f)
             if zone ~= "top" and not toContent() then toTop() end
         end,
         onPage = function(delta)
-            if openMenu() then return end
+            if openMenu() or popup() then return end
             local body = Hub.page and Hub.page.frame
             local limit = math.max(0, (body and body:GetHeight() or 0) - f.scroll:GetHeight())
             local nextY = math.max(0, math.min(limit, f.scroll:GetVerticalScroll() + delta * ROW * 4))
@@ -1848,9 +1995,11 @@ function Hub:BuildGamepad(f)
                 end
             end
         end,
-        onX = function() Hub:OpenConflicts() end,
+        onX = function()
+            if not popup() then Hub:OpenConflicts() end
+        end,
         onY = function()
-            if Hub.selected then Hub:OpenAddon(Hub.selected) end
+            if Hub.selected and not popup() then Hub:OpenAddon(Hub.selected) end
         end,
         onCancel = function()
             -- inside an unfolded module: B folds it first and stands on its line
@@ -1878,6 +2027,26 @@ function Hub:BuildGamepad(f)
         end,
     })
     f.gamepadNav = nav
+
+    -- what has the focus changes in many ways (a mouse click, a fold, a popup): the hints are looked at again
+    local since = 0
+    padBar:SetScript("OnUpdate", function(_, elapsed)
+        since = since + elapsed
+        if since < 0.1 then return end
+        since = 0
+        syncHints()
+    end)
+
+    local linkFrom
+    hooksecurefunc(Hub, "ShowLink", function()
+        local scrim = Hub.linkScrim
+        if not scrim.gamepadHooked then
+            scrim.gamepadHooked = true
+            scrim:HookScript("OnHide", function() nav.SetIndex(linkFrom or 1) end)
+        end
+        linkFrom = nav.GetIndex()
+        nav.SetIndex(1)
+    end)
 
     MonraGamepad.OnStyleChanged(function()
         Hub:SyncFooter()
@@ -2187,7 +2356,7 @@ end
 
 function Hub:Open()
     if not self.frame then self:Build() end
-    self.waiting = nil
+    self.waiting, self.fromConflicts = nil, nil
     self:ApplyScale()
     self:Select(self.selected, self.view)
     self.frame:Show()

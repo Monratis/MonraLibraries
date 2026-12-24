@@ -1,3 +1,16 @@
+## 1.4.1.7
+
+- With a controller, closing "Who does what" goes back to Monra Addons.
+- D-pad left turns a switch off and right turns it on, on an addon's page and in its settings.
+- D-pad up and down follow the page as it is laid out.
+- The address window no longer asks a controller player to press Ctrl+C.
+- The hints at the bottom show only what the buttons do where you are.
+- "Reset this page" can be used with a controller.
+
+## 1.4.1.6
+
+- "Who does what" with a controller: D-pad up and down move line by line, left and right pick the addon, A switches, X gives an addon all its jobs, Y asks again, LB / RB jump between sections. The buttons are drawn on what they press.
+
 ## 1.4.1.5
 
 - Monra Addons has a slimmer top: the name and search in one row, the addons as tabs under it, with close-ups of their emblems.
