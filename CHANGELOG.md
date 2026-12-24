@@ -1,3 +1,7 @@
+## 1.4.1.5-202612241034
+
+- Auction house prices updated (2026-12-24 10:34 UTC).
+
 ## 1.4.1.5
 
 - Monra Addons has a slimmer top: the name and search in one row, the addons as tabs under it, with close-ups of their emblems.
