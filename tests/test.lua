@@ -77,6 +77,8 @@ do
     dofile("Libs/MonraGamepad.lua")
     MonraGamepad.IsGamepadStyle = function() return true end
     dofile("Libs/MonraScale.lua")
+for _, id in ipairs({ "monra", "dark", "midnight", "slate", "minimal", "classic", "rustic", "emerald", "black", "canvas" }) do dofile("Libs/Themes/" .. id .. ".lua") end
+    dofile("Libs/MonraTheme.lua")
     dofile("Libs/HubSettings.lua")
     dofile("Libs/Hub.lua")
     MonraHub:AddMenuButton(GameMenuFrame)

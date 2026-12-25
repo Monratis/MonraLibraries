@@ -196,5 +196,11 @@ function MonraHubNewAPI()
         return newRow("picture", { setting = setting, name = setting.name, choices = choices, tooltip = tooltip })
     end
 
+    -- hub only: a wide picture under the settings it shows (a chat window, a card on the screen); nothing to click.
+    -- `build(frame, width) -> height, repaint` as for a picture choice. SetParentInitializer hides it like any row.
+    function api.CreatePreviewInitializer(name, build)
+        return newRow("preview", { name = name, build = build })
+    end
+
     return api
 end

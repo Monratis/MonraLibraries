@@ -316,8 +316,8 @@ local function FaceLetter(key)
 end
 
 -- What to press, on a button of ours: on its lower right corner, so its icon stays in sight, on a black disc so it
--- reads over anything. opts.point, opts.x, opts.y move the middle of the mark, opts.size sizes it (the game's button
--- art has a wide empty rim). A nil key takes the mark off.
+-- reads over anything. opts.point, opts.x, opts.y move the middle of the mark, opts.size sizes it; without them it
+-- follows the button's height, so it sits the same on small and big buttons. A nil key takes the mark off.
 function G.MarkButton(widget, key, opts)
     if type(widget) ~= "table" or type(widget.CreateFontString) ~= "function" then return end
     local mark = widget.monraPadMark
@@ -329,15 +329,23 @@ function G.MarkButton(widget, key, opts)
         return
     end
     opts = opts or {}
-    local size = opts.size or 38
+    local size = opts.size
+    if not size then
+        local height = type(widget.GetHeight) == "function" and widget:GetHeight()
+        size = 38
+        if type(height) == "number" and height > 0 then size = math.max(18, math.min(38, math.floor(height * 0.85))) end
+    end
     if not mark then
         mark = { disc = widget:CreateTexture(nil, "OVERLAY"),
             text = widget:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge") }
-        mark.text:SetPoint("CENTER", widget, opts.point or "BOTTOMRIGHT", opts.x or -8, opts.y or 7)
+        mark.text:SetPoint("CENTER", widget, opts.point or "BOTTOMRIGHT",
+            opts.x or -math.floor(size * 0.21 + 0.5), opts.y or math.floor(size * 0.18 + 0.5))
         -- a flat colour cut round by a mask
         mark.disc:SetColorTexture(0.02, 0.02, 0.03, 0.95)
         mark.disc:SetPoint("CENTER", mark.text, "CENTER", 0, 0)
-        mark.disc:SetSize(size * 0.68, size * 0.68)
+        -- an even size, so the middle falls on a whole pixel
+        local round = 2 * math.floor(size * 0.34 + 0.5)
+        mark.disc:SetSize(round, round)
         if type(widget.CreateMaskTexture) == "function" then
             local mask = widget:CreateMaskTexture()
             mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE",
@@ -348,7 +356,13 @@ function G.MarkButton(widget, key, opts)
         if type(mark.text.SetDrawLayer) == "function" then mark.text:SetDrawLayer("OVERLAY", 7) end
         if type(mark.text.GetFont) == "function" then
             local font = mark.text:GetFont()
-            if font then mark.text:SetFont(font, size * 0.6, "THICKOUTLINE") end
+            -- no outline and no shadow: both push the letter off the middle of the disc, which gives the contrast
+            if font then mark.text:SetFont(font, math.floor(size * 0.55 + 0.5), "") end
+        end
+        if type(mark.text.SetShadowOffset) == "function" then mark.text:SetShadowOffset(0, 0) end
+        if type(mark.text.SetJustifyH) == "function" then
+            mark.text:SetJustifyH("CENTER")
+            mark.text:SetJustifyV("MIDDLE")
         end
         widget.monraPadMark = mark
     end
@@ -357,6 +371,7 @@ function G.MarkButton(widget, key, opts)
         mark.text:SetText(letter)
         mark.text:SetTextColor(r, g, b, 1)
     else
+        -- the game's pictures have a wide empty rim: the full size fills the disc
         mark.text:SetText((G.ButtonGlyph(key, size)))
     end
     mark.text:Show()
@@ -450,7 +465,7 @@ end
 
 -- The game menu and the game's questions are answered with the pad, whatever of ours has it.
 local ASKING = { "GameMenuFrame", "StaticPopup1", "StaticPopup2", "StaticPopup3", "StaticPopup4",
-    "ReadyCheckFrame", "GuildInviteFrame" }
+    "ReadyCheckFrame", "GuildInviteFrame", "MonraKeyboardFrame" }
 local function GameAsks(frame)
     for _, name in ipairs(ASKING) do
         local window = _G[name]
@@ -663,8 +678,43 @@ function G.PassPad()
         end
     end
     holder = list[at + 1]
+    if holder then holder.given = nil end
     for i = 1, #besides do besides[i].refresh() end
     return holder ~= nil
+end
+
+-- Hands the pad to one of those windows by name (the player asked for it some other way, e.g. a shortcut of the
+-- game's). False when it is not one of them, is not on screen or has nothing to press.
+function G.GivePad(frame)
+    for i = 1, #besides do
+        local e = besides[i]
+        if e.frame == frame and e.isBeside() and (type(frame.IsVisible) ~= "function" or frame:IsVisible())
+            and e.hasItems() then
+            holder, e.given = e, true
+            for j = 1, #besides do besides[j].refresh() end
+            return true
+        end
+    end
+    return false
+end
+
+-- Whether this window has the pad now.
+function G.HasPad(frame)
+    return holder ~= nil and holder.frame == frame
+end
+
+-- The widget of this window the pad stands on, when it has the pad.
+function G.Focused(frame)
+    if not G.HasPad(frame) or not holder.current then return nil end
+    return holder.current()
+end
+
+-- The way back: the pad is let go, when this window has it.
+function G.DropPad(frame)
+    if not holder or holder.frame ~= frame then return false end
+    holder = nil
+    for i = 1, #besides do besides[i].refresh() end
+    return true
 end
 
 -- A press on a widget, the way the mouse would do it.
@@ -751,6 +801,7 @@ function G.AttachNav(frame, opts)
         and G.CreatePromptBar(frame, { { key = "/mlib pad", label = "Use with the pad" } },
         { height = 20, below = true })
     local focused, hovered -- auto: the widget that has the focus, and the one showing its tooltip
+    function entry.current() return focused end
     local helper = type(_G.CreateFrame) == "function" and _G.CreateFrame("Frame") or nil
     local secureKey = opts.secureKey or "PAD1"
     local bound -- the secure button's name while secureKey is bound to it
@@ -933,6 +984,11 @@ function G.AttachNav(frame, opts)
                 holder = nil
                 if type(opts.onCancel) == "function" then pcall(opts.onCancel) end
                 Refresh()
+                -- handed over by the game's own shortcut: B goes on to the game, which closes its side of it
+                if entry.given then
+                    entry.given = nil
+                    return false
+                end
             elseif type(opts.onCancel) == "function" then
                 pcall(opts.onCancel)
             elseif type(frame.Hide) == "function" then
@@ -971,6 +1027,11 @@ function G.AttachNav(frame, opts)
                 local at, range = Call(scroll, "GetVerticalScroll") or 0, Call(scroll, "GetVerticalScrollRange") or 0
                 Call(scroll, "SetVerticalScroll", math.max(0, math.min(range, at + delta * 120)))
             end
+            return true
+        end
+        -- Handed over by the game's shortcut, its own window is still focused out of sight: the face buttons we do
+        -- not use must not work it (the one bound to our secure button goes on, to press it).
+        if entry.given and (button == "PAD3" or button == "PAD4") and not (bound and button == secureKey) then
             return true
         end
         return false

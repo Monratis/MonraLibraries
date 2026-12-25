@@ -2,4 +2,7 @@
     <Binding name="MONRAGAMEPAD_PASS" header="MONRALIBRARIES" category="ADDONS">
         if MonraGamepad then MonraGamepad.PassPad() end
     </Binding>
+    <Binding name="MONRAKEYBOARD_TOGGLE" category="ADDONS">
+        if MonraKeyboard then MonraKeyboard.Toggle() end
+    </Binding>
 </Bindings>

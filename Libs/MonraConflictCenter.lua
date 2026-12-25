@@ -4,7 +4,7 @@
 --
 -- An addon registers a provider:
 --   MonraConflictCenter:Register({
---       folder = "MonraBagSystem",          -- addon folder name
+--       folder = "MonraUIBags",          -- addon folder name
 --       title = "Monra Bag System",         -- shown name
 --       command = "/eb conflicts",          -- optional, named in the chat line
 --       Rows = function() return rows end,  -- rows in effect now, see below
@@ -21,10 +21,11 @@
 --          usName / themName = longer names for the notes when the buttons carry short ones }
 -- A provider may also lend a saved table: Store = function() return db.centerStore end (the center's own
 -- questions remember there which were shown).
+-- The window has one card per other addon: its shared jobs, and a button that turns that whole addon off.
 -- The center asks on its own about an EllesmereUI module and a whole addon made for the same job (MODULE_PAIRS).
 -- Automatic rows of several addons about the same feature and owner are shown as one line.
 -- Contract: D:\ai\INTEGRATION_CONTRACT.md, "Conflict handling".
-local MINOR = 7
+local MINOR = 10
 
 local old = _G.MonraConflictCenter
 if type(old) == "table" and (tonumber(old.minor) or 0) >= MINOR then return end
@@ -34,8 +35,9 @@ _G.MonraConflictCenter = C
 C.minor = MINOR
 C.providers = type(C.providers) == "table" and C.providers or {}
 
--- One look for all of them: dark flat panel, thin borders, one gold accent.
-local STYLE = {
+-- One look for all of them: the shared theme (MonraTheme.lua); without it, the default one.
+local Theme = MonraTheme
+local STYLE = Theme and Theme.STYLE or {
     bg = { 0.055, 0.055, 0.065, 0.97 },
     panel = { 0.09, 0.09, 0.105, 1 },
     panelHi = { 0.12, 0.12, 0.14, 1 },
@@ -54,7 +56,6 @@ local STRINGS = {
         ask = "Needs your answer",
         chosen = "Your choices",
         auto = "Settled automatically",
-        allTo = "%s for all",
         none = "Nothing is done twice. No conflicts right now.",
         insteadOf = "instead of %s",
         reload = "Reload UI",
@@ -68,6 +69,11 @@ local STRINGS = {
         pickOff = "Picking %s turns %s off for this character (after a UI reload).",
         offAfterReload = "%s is off for this character after a UI reload.",
         stillOn = "%s still runs: pick %s again to turn it off.",
+        turnOff = "Turn off addon",
+        turnOn = "Turn on addon",
+        oursForAll = "Ours for all",
+        waiting = "%d to answer",
+        nothing = "Does none of the same jobs as ours.",
         f_nameplates = "Nameplates",
         f_meters = "Damage meter",
         f_unitframes = "Unit frames",
@@ -85,7 +91,6 @@ local STRINGS = {
         ask = "Braucht deine Antwort",
         chosen = "Deine Wahl",
         auto = "Automatisch geregelt",
-        allTo = "%s für alles",
         none = "Nichts wird doppelt gemacht. Derzeit keine Konflikte.",
         insteadOf = "statt %s",
         reload = "UI neu laden",
@@ -99,6 +104,11 @@ local STRINGS = {
         pickOff = "Mit %s wird %s für diesen Charakter ausgeschaltet (nach einem Neuladen der UI).",
         offAfterReload = "%s ist nach einem Neuladen der UI für diesen Charakter aus.",
         stillOn = "%s läuft noch: wähle erneut %s, um es auszuschalten.",
+        turnOff = "Addon ausschalten",
+        turnOn = "Addon einschalten",
+        oursForAll = "Überall unsere",
+        waiting = "%d offen",
+        nothing = "Macht nichts doppelt mit unseren.",
         f_nameplates = "Namensplaketten",
         f_meters = "Schadensmesser",
         f_unitframes = "Einheitenfenster",
@@ -116,7 +126,6 @@ local STRINGS = {
         ask = "Attend votre réponse",
         chosen = "Vos choix",
         auto = "Réglé automatiquement",
-        allTo = "%s pour tout",
         none = "Rien n'est fait deux fois. Aucun conflit pour l'instant.",
         insteadOf = "au lieu de %s",
         reload = "Recharger l'IU",
@@ -130,6 +139,11 @@ local STRINGS = {
         pickOff = "Choisir %s désactive %s pour ce personnage (après rechargement de l'interface).",
         offAfterReload = "%s sera désactivé pour ce personnage après rechargement de l'interface.",
         stillOn = "%s fonctionne encore : choisissez à nouveau %s pour le désactiver.",
+        turnOff = "Désactiver l'addon",
+        turnOn = "Activer l'addon",
+        oursForAll = "Les nôtres partout",
+        waiting = "%d à répondre",
+        nothing = "Ne fait rien en double avec les nôtres.",
         f_nameplates = "Barres d'info",
         f_meters = "Compteur de dégâts",
         f_unitframes = "Cadres d'unité",
@@ -147,7 +161,6 @@ local STRINGS = {
         ask = "Necesita tu respuesta",
         chosen = "Tus elecciones",
         auto = "Resuelto automáticamente",
-        allTo = "%s para todo",
         none = "Nada se hace dos veces. Ahora no hay conflictos.",
         insteadOf = "en lugar de %s",
         reload = "Recargar IU",
@@ -161,6 +174,11 @@ local STRINGS = {
         pickOff = "Elegir %s desactiva %s para este personaje (tras recargar la interfaz).",
         offAfterReload = "%s estará desactivado para este personaje tras recargar la interfaz.",
         stillOn = "%s sigue activo: elige %s otra vez para desactivarlo.",
+        turnOff = "Desactivar addon",
+        turnOn = "Activar addon",
+        oursForAll = "Los nuestros en todo",
+        waiting = "%d por responder",
+        nothing = "No repite nada de lo nuestro.",
         f_nameplates = "Placas de nombre",
         f_meters = "Medidor de daño",
         f_unitframes = "Marcos de unidad",
@@ -178,7 +196,6 @@ local STRINGS = {
         ask = "Serve la tua risposta",
         chosen = "Le tue scelte",
         auto = "Risolto automaticamente",
-        allTo = "%s per tutto",
         none = "Niente viene fatto due volte. Nessun conflitto ora.",
         insteadOf = "invece di %s",
         reload = "Ricarica IU",
@@ -192,6 +209,11 @@ local STRINGS = {
         pickOff = "Scegliendo %s, %s viene disattivato per questo personaggio (dopo il ricaricamento dell'interfaccia).",
         offAfterReload = "%s sarà disattivato per questo personaggio dopo il ricaricamento dell'interfaccia.",
         stillOn = "%s è ancora attivo: scegli di nuovo %s per disattivarlo.",
+        turnOff = "Disattiva addon",
+        turnOn = "Attiva addon",
+        oursForAll = "I nostri per tutto",
+        waiting = "%d da rispondere",
+        nothing = "Non fa nulla in comune coi nostri.",
         f_nameplates = "Barre dei nomi",
         f_meters = "Misuratore dei danni",
         f_unitframes = "Riquadri unità",
@@ -209,7 +231,6 @@ local STRINGS = {
         ask = "Precisa da sua resposta",
         chosen = "Suas escolhas",
         auto = "Resolvido automaticamente",
-        allTo = "%s para tudo",
         none = "Nada é feito duas vezes. Nenhum conflito agora.",
         insteadOf = "em vez de %s",
         reload = "Recarregar IU",
@@ -223,6 +244,11 @@ local STRINGS = {
         pickOff = "Escolher %s desativa %s para este personagem (após recarregar a interface).",
         offAfterReload = "%s ficará desativado para este personagem após recarregar a interface.",
         stillOn = "%s continua ativo: escolha %s de novo para desativar.",
+        turnOff = "Desativar addon",
+        turnOn = "Ativar addon",
+        oursForAll = "Os nossos em tudo",
+        waiting = "%d a responder",
+        nothing = "Não faz nada igual aos nossos.",
         f_nameplates = "Placas de identificação",
         f_meters = "Medidor de dano",
         f_unitframes = "Quadros de unidade",
@@ -240,7 +266,6 @@ local STRINGS = {
         ask = "Нужен ваш ответ",
         chosen = "Ваш выбор",
         auto = "Решено автоматически",
-        allTo = "%s для всего",
         none = "Ничего не делается дважды. Конфликтов нет.",
         insteadOf = "вместо %s",
         reload = "Перезагрузить UI",
@@ -254,6 +279,11 @@ local STRINGS = {
         pickOff = "Выбор %s отключает %s для этого персонажа (после перезагрузки интерфейса).",
         offAfterReload = "%s будет отключён для этого персонажа после перезагрузки интерфейса.",
         stillOn = "%s всё ещё работает: выберите %s ещё раз, чтобы отключить.",
+        turnOff = "Отключить аддон",
+        turnOn = "Включить аддон",
+        oursForAll = "Везде наши",
+        waiting = "Ждут ответа: %d",
+        nothing = "Не делает того же, что наши.",
         f_nameplates = "Индикаторы здоровья",
         f_meters = "Измеритель урона",
         f_unitframes = "Рамки юнитов",
@@ -271,7 +301,6 @@ local STRINGS = {
         ask = "답변 필요",
         chosen = "선택한 항목",
         auto = "자동으로 정리됨",
-        allTo = "모두 %s",
         none = "중복 작업이 없습니다. 현재 충돌 없음.",
         insteadOf = "%s 대신",
         reload = "UI 재시작",
@@ -285,6 +314,11 @@ local STRINGS = {
         pickOff = "%s 선택 시 이 캐릭터에서 %s|1이;가; 꺼집니다 (UI 재시작 후).",
         offAfterReload = "UI를 재시작하면 이 캐릭터에서 %s|1이;가; 꺼집니다.",
         stillOn = "%s|1이;가; 아직 작동 중입니다. 끄려면 %s|1을;를; 다시 선택하세요.",
+        turnOff = "애드온 끄기",
+        turnOn = "애드온 켜기",
+        oursForAll = "모두 우리 것",
+        waiting = "답변 %d개",
+        nothing = "우리와 겹치는 기능이 없습니다.",
         f_nameplates = "이름표",
         f_meters = "피해량 측정기",
         f_unitframes = "개체 창",
@@ -302,7 +336,6 @@ local STRINGS = {
         ask = "需要你的回答",
         chosen = "你的选择",
         auto = "已自动处理",
-        allTo = "全部用 %s",
         none = "没有重复的功能。目前没有冲突。",
         insteadOf = "代替 %s",
         reload = "重载界面",
@@ -316,6 +349,11 @@ local STRINGS = {
         pickOff = "选择 %s 会对此角色停用 %s（重载界面后）。",
         offAfterReload = "重载界面后，%s 将对此角色停用。",
         stillOn = "%s 仍在运行：再次选择 %s 以停用它。",
+        turnOff = "停用插件",
+        turnOn = "启用插件",
+        oursForAll = "全部用我们的",
+        waiting = "待回答 %d",
+        nothing = "与我们的插件没有重复功能。",
         f_nameplates = "姓名板",
         f_meters = "伤害统计",
         f_unitframes = "单位框体",
@@ -333,7 +371,6 @@ local STRINGS = {
         ask = "需要你的回答",
         chosen = "你的選擇",
         auto = "已自動處理",
-        allTo = "全部用 %s",
         none = "沒有重複的功能。目前沒有衝突。",
         insteadOf = "取代 %s",
         reload = "重新載入介面",
@@ -347,6 +384,11 @@ local STRINGS = {
         pickOff = "選擇 %s 會對此角色停用 %s（重新載入介面後）。",
         offAfterReload = "重新載入介面後，%s 將對此角色停用。",
         stillOn = "%s 仍在執行：再次選擇 %s 以停用它。",
+        turnOff = "停用插件",
+        turnOn = "啟用插件",
+        oursForAll = "全部用我們的",
+        waiting = "待回答 %d",
+        nothing = "與我們的插件沒有重複功能。",
         f_nameplates = "名條",
         f_meters = "傷害統計",
         f_unitframes = "單位框架",
@@ -364,7 +406,6 @@ local STRINGS = {
         ask = "Czeka na twoją odpowiedź",
         chosen = "Twoje wybory",
         auto = "Ustalone automatycznie",
-        allTo = "%s do wszystkiego",
         none = "Nic nie jest robione dwa razy. Brak konfliktów.",
         insteadOf = "zamiast %s",
         reload = "Przeładuj UI",
@@ -378,6 +419,11 @@ local STRINGS = {
         pickOff = "Wybór %s wyłącza %s dla tej postaci (po przeładowaniu UI).",
         offAfterReload = "%s będzie wyłączony dla tej postaci po przeładowaniu UI.",
         stillOn = "%s nadal działa: wybierz ponownie %s, aby go wyłączyć.",
+        turnOff = "Wyłącz addon",
+        turnOn = "Włącz addon",
+        oursForAll = "Nasze we wszystkim",
+        waiting = "do decyzji: %d",
+        nothing = "Nie robi nic tego samego co nasze.",
         f_nameplates = "Paski nad postaciami (nameplates)",
         f_meters = "Licznik obrażeń",
         f_unitframes = "Ramki jednostek",
@@ -557,15 +603,10 @@ function C:Choose(provider, id, choice, row)
     if self.frame and self.frame:IsShown() then self:Refresh(true) end
 end
 
--- One addon's section: that addon does every one of its jobs (the button in its caption).
-function C:ChooseAllFor(provider)
-    local ask, chosen = self:Collect()
-    for _, list in ipairs({ ask, chosen }) do
-        for _, item in ipairs(list) do
-            if item.provider == provider and item.row.choice ~= "us" then
-                CallChoose(self, provider, item.row.id, "us", item.row)
-            end
-        end
+-- One card: ours does every job the two share (the button in its caption).
+function C:ChooseAllOurs(items)
+    for _, item in ipairs(items) do
+        if item.row.choice ~= "us" then CallChoose(self, item.provider, item.row.id, "us", item.row) end
     end
     if self.frame and self.frame:IsShown() then self:Refresh(true) end
 end
@@ -607,6 +648,7 @@ C.MODULE_PAIRS = MODULE_PAIRS
 
 -- Short names where a title is long or odd.
 local SHORT = {
+    EllesmereUI = "EllesmereUI", ElvUI = "ElvUI", GW2_UI = "GW2 UI", Tukui = "Tukui",
     ["!KalielsTracker"] = "Kaliel's Tracker", ["Prat-3.0"] = "Prat", ["Kui_Nameplates"] = "KuiNameplates",
     TidyPlates_ThreatPlates = "Threat Plates", ThreatPlates = "Threat Plates", Details = "Details!",
     ShadowedUnitFrames = "Shadowed UF",
@@ -652,10 +694,73 @@ C:Register({
 })
 
 ---------------------------------------------------------------------------
+-- Whole addons: every other interface addon that is loaded (or was turned off here) can be turned off completely.
+---------------------------------------------------------------------------
+
+local INTERFACES = { "EllesmereUI", "ElvUI", "GW2_UI", "Tukui", "Plater", "HealKit", "Posty_Forever",
+    "ControllerForever" }
+local OURS = { MonraUI = true, MonraLibraries = true, QuestTrackerPro = true, WhoWonThat = true,
+    MonraUtilities = true, PrivateFriendsList = true }
+
+-- The addon a module belongs to: turning that one off takes its modules with it.
+local function Root(folder)
+    return folder:match("^(EllesmereUI)") or folder:match("^(ElvUI)") or folder:match("^(ControllerForever)")
+        or folder
+end
+
+-- A new array of { folder, name, off } for the window; off = turned off here (now or after the reload).
+function C:WholeAddons()
+    local found, turned = {}, {}
+    local function add(folder)
+        if type(folder) ~= "string" then return end
+        folder = Root(folder)
+        if not (OURS[folder] or folder:match("^Monra")) then found[folder] = true end
+    end
+    for _, folder in ipairs(INTERFACES) do
+        if AddonLoaded(folder) then add(folder) end
+    end
+    for _, p in ipairs(self.providers) do
+        for _, r in ipairs(SafeRows(p)) do
+            add(r.folder); add(r.offFolder)
+        end
+        local ok, store
+        if type(p.Store) == "function" then ok, store = pcall(p.Store) end
+        if ok and type(store) == "table" and type(store.wholeOff) == "table" then
+            for folder in pairs(store.wholeOff) do turned[folder] = true; found[folder] = true end
+        end
+    end
+    local out = {}
+    for folder in pairs(found) do
+        -- turned on again in the game's AddOns list since: no longer ours to show as off
+        local off = self.pendingOff[folder] or (turned[folder] and not AddonLoaded(folder)) or false
+        out[#out + 1] = { folder = folder, name = ShortName and ShortName(folder) or folder, off = off and true or false }
+    end
+    table.sort(out, function(a, b) return a.name < b.name end)
+    return out
+end
+
+function C:SetWholeAddon(folder, on)
+    if not self:SetAddonOn(folder, on) then return end
+    if on then
+        for _, p in ipairs(self.providers) do
+            local ok, store
+            if type(p.Store) == "function" then ok, store = pcall(p.Store) end
+            if ok and type(store) == "table" and type(store.wholeOff) == "table" then store.wholeOff[folder] = nil end
+        end
+    else
+        local store = self:Store()
+        if type(store.wholeOff) ~= "table" then store.wholeOff = {} end
+        store.wholeOff[folder] = true
+    end
+    if self.frame and self.frame:IsShown() then self:Refresh(true) end
+end
+
+---------------------------------------------------------------------------
 -- Widgets
 ---------------------------------------------------------------------------
 
 local function Fill(region, c)
+    if Theme then return Theme.Fill(region, c) end
     region:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
 end
 
@@ -677,6 +782,11 @@ local function Border(frame, c)
     frame.cfcEdges = edges
 end
 
+local function TextColor(fs, c)
+    if Theme then return Theme.Text(fs, c) end
+    fs:SetTextColor(c[1], c[2], c[3], c[4] or 1)
+end
+
 local function Text(parent, font, color, size)
     local fs = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlight")
     if size then
@@ -684,12 +794,12 @@ local function Text(parent, font, color, size)
         if path then fs:SetFont(path, size, flags) end
     end
     local c = color or STYLE.text
-    fs:SetTextColor(c[1], c[2], c[3], c[4] or 1)
+    TextColor(fs, c)
     fs:SetJustifyH("LEFT")
     return fs
 end
 
-local function Dim(fs) fs:SetTextColor(STYLE.dim[1], STYLE.dim[2], STYLE.dim[3], 1) end
+local function Dim(fs) TextColor(fs, STYLE.dim) end
 
 -- A flat button; `selected` fills it with the accent.
 local function FlatButton(parent, label, width, height)
@@ -706,19 +816,19 @@ local function FlatButton(parent, label, width, height)
     function b:SetSelected(on)
         self.selected = on and true or false
         if on then
-            Fill(self.bg, { STYLE.accent[1], STYLE.accent[2], STYLE.accent[3], 0.28 })
+            Fill(self.bg, { STYLE.accent[1], STYLE.accent[2], STYLE.accent[3], 0.45 })
             Border(self, STYLE.accent)
-            self.label:SetTextColor(1, 1, 1, 1)
+            TextColor(self.label, { 1, 1, 1 })
         else
             Fill(self.bg, STYLE.panel)
             Border(self, STYLE.border)
-            Dim(self.label)
+            TextColor(self.label, STYLE.text)
         end
     end
     b:SetScript("OnEnter", function(self)
         if not self.selected then
             Border(self, { STYLE.accent[1], STYLE.accent[2], STYLE.accent[3], 0.7 })
-            self.label:SetTextColor(STYLE.text[1], STYLE.text[2], STYLE.text[3], 1)
+            TextColor(self.label, STYLE.text)
         end
     end)
     b:SetScript("OnLeave", function(self) self:SetSelected(self.selected) end)
@@ -736,7 +846,7 @@ local function LinkButton(parent, label)
         self.label:SetText(text)
         self:SetSize(math.ceil(self.label:GetStringWidth()) + 12, 22)
     end
-    b:SetScript("OnEnter", function(self) self.label:SetTextColor(1, 1, 1, 1) end)
+    b:SetScript("OnEnter", function(self) TextColor(self.label, { 1, 1, 1 }) end)
     b:SetScript("OnLeave", function(self) Dim(self.label) end)
     b:SetLabel(label)
     return b
@@ -746,10 +856,11 @@ end
 -- Window
 ---------------------------------------------------------------------------
 
-local WIDTH, PAD = 600, 16
+local WIDTH, PAD = 660, 18
 local BODY = WIDTH - 2 * PAD        -- width of the list; its scroll bar sits in the right margin
-local SIDE = 140                   -- width of one half of the "who does it" switch
-local MAXVIEW, FOOT = 430, 50
+local SIDE = 150                   -- width of one half of the "who does it" switch
+local MAXVIEW, FOOT = 520, 52
+local HEAD = 40                    -- height of a card's caption
 
 -- The list's scroll bar: a thin thumb that follows the wheel and can be dragged.
 local function UpdateBar(f)
@@ -850,6 +961,7 @@ local function MarkFocus(f, row)
     Mark(f, f.close, "PAD2", "LEFT", 14)
     local data = row and row.pad
     if not data then return end
+    if data.head then Mark(f, row.toggle, "PAD1", "LEFT", 14) end
     if data.choice then
         Mark(f, row.us, "PADDLEFT", "LEFT", 14, 32)
         Mark(f, row.them, "PADDRIGHT", "RIGHT", -14, 32)
@@ -947,7 +1059,7 @@ function C:Create()
         local padBar = MonraGamepad.CreatePromptBar(f, {
             { key = "D-Pad", label = "Move / pick" },
             { key = "A", label = "Switch" },
-            { key = "X", label = "All for this addon" },
+            { key = "X", label = "Ours for all" },
             { key = "Y", label = "Ask again" },
             { key = "LB", label = "Previous" },
             { key = "RB", label = "Next section" },
@@ -968,7 +1080,12 @@ function C:Create()
                 if f.reload:IsShown() then items[#items + 1] = f.reload end
                 return items
             end,
-            startIndex = function() return 1 end,
+            startIndex = function()
+                for i, line in ipairs(f.padLines or {}) do
+                    if line.pad.choice then return i end
+                end
+                return 1
+            end,
             onFocus = function(item)
                 if item ~= f.reload then ShowLine(f, item) end
                 MarkFocus(f, item)
@@ -986,6 +1103,8 @@ function C:Create()
             onConfirm = function(item)
                 if item == f.reload then
                     Click(item)
+                elseif item.pad.head then
+                    Click(item.toggle)
                 elseif item.pad.choice then
                     Click(item.us.selected and item.them or item.us)
                 end
@@ -1019,38 +1138,51 @@ function C:Create()
     return f
 end
 
--- A section caption: title, how many open questions, a line under it; an addon's caption may carry its
--- "<addon> for all" button (`all` = its label, `onAll` = its click).
-local function Header(f, i, y, text, count, all, onAll)
+-- A card's caption: the other addon's name, how many questions wait, and on the right "Ours for all" and the
+-- button for the whole addon. The automatic list uses it without buttons.
+local function Header(f, i, y, info)
     local h = f.pool["h" .. i]
     if not h then
         h = CreateFrame("Frame", nil, f.body)
-        h:SetHeight(24)
-        h.text = Text(h, "GameFontNormal", STYLE.accent)
-        h.text:SetPoint("BOTTOMLEFT", 0, 6)
-        h.count = Text(h, "GameFontHighlightSmall", STYLE.dim)
-        h.count:SetPoint("LEFT", h.text, "RIGHT", 8, 0)
-        h.line = h:CreateTexture(nil, "ARTWORK")
-        h.line:SetPoint("BOTTOMLEFT")
-        h.line:SetPoint("BOTTOMRIGHT")
-        h.line:SetHeight(1)
-        Fill(h.line, STYLE.border)
+        h:SetHeight(HEAD)
+        h.bg = h:CreateTexture(nil, "BACKGROUND")
+        h.bg:SetAllPoints()
+        h.stripe = h:CreateTexture(nil, "ARTWORK")
+        h.stripe:SetPoint("TOPLEFT")
+        h.stripe:SetPoint("BOTTOMLEFT")
+        h.stripe:SetWidth(3)
+        h.text = Text(h, "GameFontNormalLarge", STYLE.text)
+        h.text:SetPoint("LEFT", 14, 0)
+        h.count = Text(h, "GameFontHighlightSmall", STYLE.accent)
+        h.count:SetPoint("LEFT", h.text, "RIGHT", 10, 0)
+        h.toggle = FlatButton(h, "", SIDE, 24)
+        h.toggle:SetPoint("RIGHT", -10, 0)
         h.all = LinkButton(h, "")
-        h.all:SetPoint("BOTTOMRIGHT", 0, 3)
         f.pool["h" .. i] = h
     end
     h:ClearAllPoints()
     h:SetPoint("TOPLEFT", 0, -y)
     h:SetPoint("TOPRIGHT", 0, -y)
-    h.text:SetText(text)
-    h.count:SetText(count and count > 0 and tostring(count) or "")
-    if all then
-        h.all:SetLabel(all)
-        h.all:SetScript("OnClick", onAll)
+    Fill(h.bg, STYLE.panelHi)
+    Fill(h.stripe, STYLE.accent)
+    h.text:SetText(info.title)
+    h.count:SetText(info.count or "")
+    local toggle = info.toggle
+    if toggle then
+        h.toggle.label:SetText(T(toggle.off and "turnOn" or "turnOff"))
+        h.toggle:SetSelected(toggle.off)
+        h.toggle:SetScript("OnClick", toggle.click)
     end
-    h.all:SetShown(all ~= nil)
+    h.toggle:SetShown(toggle ~= nil)
+    h.all:ClearAllPoints()
+    if toggle then h.all:SetPoint("RIGHT", h.toggle, "LEFT", -10, 0) else h.all:SetPoint("RIGHT", -10, 0) end
+    if info.onAll then
+        h.all:SetLabel(T("oursForAll"))
+        h.all:SetScript("OnClick", info.onAll)
+    end
+    h.all:SetShown(info.onAll ~= nil)
     h:Show()
-    return y + 24 + 6
+    return y + HEAD + 2
 end
 
 local function RowFrame(f, key)
@@ -1089,15 +1221,14 @@ local function ChoiceRow(center, f, i, y, item, open)
     if new or not r.us then
         r.us = FlatButton(r, "", SIDE, 24)
         r.them = FlatButton(r, "", SIDE, 24)
-        r.them:SetPoint("TOPRIGHT", -10, -9)
-        r.us:SetPoint("RIGHT", r.them, "LEFT", 1, 0)
+        r.them:SetPoint("TOPRIGHT", -10, -10)
+        r.us:SetPoint("RIGHT", r.them, "LEFT", 1, 0) -- one two-sided switch
         r.again = LinkButton(r, T("again"))
         r.again:SetPoint("RIGHT", r.us, "LEFT", -6, 0)
     end
     local row, p = item.row, item.provider
     Place(r, y)
     Fill(r.bg, STYLE.panel)
-    Border(r, STYLE.border)
     r.mark:SetShown(open and row.choice == nil)
     r.owner:Hide(); r.offs:Hide()
     r.tip = nil
@@ -1115,13 +1246,13 @@ local function ChoiceRow(center, f, i, y, item, open)
     r.us:Show(); r.them:Show()
     r.again:SetShown(row.choice ~= nil)
 
-    local left = 12
+    local left = 14
     local textW = BODY - left - 10 - 2 * SIDE - 12 - (row.choice ~= nil and (r.again:GetWidth() + 6) or 0)
     r.label:ClearAllPoints()
-    r.label:SetPoint("TOPLEFT", left, -9)
+    r.label:SetPoint("TOPLEFT", left, -10)
     r.label:SetWidth(textW)
     r.label:SetText(tostring(row.label or row.feature or row.id))
-    r.label:SetTextColor(STYLE.text[1], STYLE.text[2], STYLE.text[3], 1)
+    TextColor(r.label, STYLE.text)
     local textH = r.label:GetStringHeight()
     local note, hint = row.note, row.hint
     -- a whole addon stops with a pick: say which, before and after
@@ -1149,9 +1280,9 @@ local function ChoiceRow(center, f, i, y, item, open)
     if note then textH = textH + 3 + r.note:GetStringHeight() end
     if textH < 24 then
         -- a short text sits level with the switch
-        r.label:SetPoint("TOPLEFT", left, -(9 + math.floor((24 - textH) / 2)))
+        r.label:SetPoint("TOPLEFT", left, -(10 + math.floor((24 - textH) / 2)))
     end
-    local h = math.max(9 + 24 + 9, 9 + textH + 9)
+    local h = math.max(10 + 24 + 10, 10 + textH + 10)
     r.hint:ClearAllPoints()
     if hint then
         r.hint:SetPoint("TOPLEFT", left, -(h - 3))
@@ -1164,7 +1295,7 @@ local function ChoiceRow(center, f, i, y, item, open)
     end
     r:SetHeight(h)
     if type(p.MarkAsked) == "function" and not row.asked then pcall(p.MarkAsked, row.id) end
-    return y + h + 6
+    return y + h + 2
 end
 
 -- An automatic one: one line, the feature on the left, who does it (and instead of whom) on the right; the
@@ -1201,7 +1332,7 @@ local function AutoRow(f, i, y, item, odd)
     r.label:SetWidth(BODY - 12 - 10 - ownerW - 12)
     if r.label.SetWordWrap then r.label:SetWordWrap(false) end
     r.label:SetText(tostring(row.label or row.feature or row.id))
-    r.label:SetTextColor(STYLE.text[1], STYLE.text[2], STYLE.text[3], 1)
+    TextColor(r.label, STYLE.text)
     r:SetHeight(28)
     r.tip = row.note and tostring(row.note) or nil
     r:EnableMouse(r.tip ~= nil)
@@ -1210,8 +1341,33 @@ local function AutoRow(f, i, y, item, odd)
     return y + 28
 end
 
--- Lays the rows out: one section per addon (its open questions first, then its answers), the automatic hand-overs
--- last. `keep` (after a click) keeps every row and section where it was when the window opened and keeps the
+-- A card without a shared job: one quiet line under its caption.
+local function EmptyRow(f, i, y)
+    local r = f.pool["e" .. i]
+    if not r then
+        r = CreateFrame("Frame", nil, f.body)
+        r.bg = r:CreateTexture(nil, "BACKGROUND")
+        r.bg:SetAllPoints()
+        r.label = Text(r, "GameFontHighlightSmall", STYLE.dim)
+        r.label:SetPoint("LEFT", 14, 0)
+        r:SetHeight(30)
+        f.pool["e" .. i] = r
+    end
+    Place(r, y)
+    Fill(r.bg, STYLE.panel)
+    r.label:SetText(T("nothing"))
+    return y + 30 + 2
+end
+
+-- The other addon a row is about: its folder (the whole suite for a module), else its shown name.
+local function CardOf(row)
+    local folder = row.folder or row.offFolder
+    if type(folder) == "string" then return Root(folder) end
+    return nil, tostring(row.them or "?")
+end
+
+-- Lays the rows out: one card per other addon (the ones with open questions first), the automatic hand-overs
+-- last. `keep` (after a click) keeps every row and card where it was when the window opened and keeps the
 -- scroll position, so nothing jumps away under the mouse; a fresh open sorts again.
 function C:Refresh(keep)
     local f = self:Create()
@@ -1221,95 +1377,115 @@ function C:Refresh(keep)
     end
     Unmark(f)
     local ask, chosen, auto = self:Collect()
-    local items = {}
-    for _, list in ipairs({ ask, chosen }) do
-        for _, item in ipairs(list) do items[#items + 1] = item end
+    local cards, byKey = {}, {}
+    local function card(folder, name)
+        local key = folder or ("name:" .. name)
+        local c = byKey[key]
+        if not c then
+            c = { key = key, folder = folder, name = name, items = {}, open = 0, notUs = 0 }
+            byKey[key] = c
+            cards[#cards + 1] = c
+        end
+        return c
     end
-    local order = keep and self.order or nil
-    for n, item in ipairs(items) do item.n = n end
-    if order then
-        table.sort(items, function(a, b)
+    local whole = {}
+    for _, w in ipairs(self:WholeAddons()) do
+        whole[w.folder] = w
+        card(w.folder)
+    end
+    local n = 0
+    for _, list in ipairs({ ask, chosen }) do
+        for _, item in ipairs(list) do
+            n = n + 1
+            item.n = n
+            local folder, name = CardOf(item.row)
+            local c = card(folder, name)
+            -- the rows' own name for that addon, when they use its plain one
+            if folder and not SHORT[folder] and item.row.folder == folder then c.name = c.name or item.row.them end
+            c.items[#c.items + 1] = item
+            if item.row.choice == nil then c.open = c.open + 1 end
+            if item.row.choice ~= "us" then c.notUs = c.notUs + 1 end
+        end
+    end
+    for _, c in ipairs(cards) do c.name = c.name or ShortName(c.folder) end
+    local order = keep and self.order or {}
+    table.sort(cards, function(a, b)
+        local oa, ob = order[a.key] or math.huge, order[b.key] or math.huge
+        if oa ~= ob then return oa < ob end
+        -- open questions first, then shared jobs, then addons that only can be turned off
+        local ra = a.open > 0 and 0 or #a.items > 0 and 1 or 2
+        local rb = b.open > 0 and 0 or #b.items > 0 and 1 or 2
+        if ra ~= rb then return ra < rb end
+        return a.name < b.name
+    end)
+    self.order = self.order and keep and self.order or {}
+
+    local quiet = #ask + #chosen + #auto == 0
+    local y, hi, ri, ei = quiet and 30 or 0, 0, 0, 0 -- "nothing is done twice" stands above the cards
+    f.padLines, f.padSections = {}, 0
+    for at, c in ipairs(cards) do
+        self.order[c.key] = self.order[c.key] or at
+        table.sort(c.items, function(a, b)
             local oa, ob = order[a.key] or math.huge, order[b.key] or math.huge
             if oa ~= ob then return oa < ob end
-            return a.n < b.n
-        end)
-    else
-        -- addons with open questions first, then by folder; in each, open questions first
-        local hasOpen = {}
-        for _, item in ipairs(items) do
-            if item.row.choice == nil then hasOpen[item.provider] = true end
-        end
-        table.sort(items, function(a, b)
-            if a.provider ~= b.provider then
-                local qa, qb = hasOpen[a.provider] and 0 or 1, hasOpen[b.provider] and 0 or 1
-                if qa ~= qb then return qa < qb end
-                return a.provider.folder < b.provider.folder
-            end
             local ca, cb = a.row.choice == nil and 0 or 1, b.row.choice == nil and 0 or 1
             if ca ~= cb then return ca < cb end
             return a.n < b.n
         end)
-    end
-    self.order = {}
-    local groups, byProvider = {}, {}
-    for n, item in ipairs(items) do
-        self.order[item.key] = n
-        local g = byProvider[item.provider]
-        if not g then
-            g = { provider = item.provider, items = {}, open = 0, notUs = 0 }
-            byProvider[item.provider] = g
-            groups[#groups + 1] = g
-        end
-        g.items[#g.items + 1] = item
-        if item.row.choice == nil then g.open = g.open + 1 end
-        if item.row.choice ~= "us" then g.notUs = g.notUs + 1 end
-    end
-
-    local y, hi, ri = 0, 0, 0
-    f.padLines, f.padSections = {}, 0
-    for _, g in ipairs(groups) do
-        local p = g.provider
-        local title = tostring(p.title or p.folder)
-        local all, onAll
-        if #g.items >= 2 and g.notUs > 0 then
-            all = string.format(T("allTo"), title)
-            onAll = function() self:ChooseAllFor(p) end
+        local w = c.folder and whole[c.folder]
+        local onAll
+        if #c.items >= 2 and c.notUs > 0 then
+            local items = c.items
+            onAll = function() self:ChooseAllOurs(items) end
         end
         hi = hi + 1
-        y = Header(f, hi, y, title, g.open, all, onAll)
-        local forAll = all and f.pool["h" .. hi].all
+        y = Header(f, hi, y, {
+            title = c.name, count = c.open > 0 and string.format(T("waiting"), c.open) or nil, onAll = onAll,
+            toggle = w and { off = w.off, click = function() self:SetWholeAddon(w.folder, w.off) end } or nil,
+        })
+        local head = f.pool["h" .. hi]
+        local forAll = onAll and head.all or nil
         f.padSections = f.padSections + 1
-        for _, item in ipairs(g.items) do
+        if w then
+            head.pad = { head = true, section = f.padSections, all = forAll }
+            f.padLines[#f.padLines + 1] = head
+        end
+        for i, item in ipairs(c.items) do
+            self.order[item.key] = self.order[item.key] or i
             ri = ri + 1
             y = ChoiceRow(self, f, ri, y, item, true)
             local r = f.pool["r" .. ri]
-            r.pad = { choice = true, section = f.padSections, all = forAll or nil }
+            r.pad = { choice = true, section = f.padSections, all = forAll }
             f.padLines[#f.padLines + 1] = r
         end
-        y = y + 8
+        if #c.items == 0 then
+            ei = ei + 1
+            y = EmptyRow(f, ei, y)
+        end
+        y = y + 12
     end
+    if not f.empty then
+        f.empty = Text(f.body, "GameFontHighlight", STYLE.dim)
+        f.empty:SetPoint("TOPLEFT", 0, -6)
+        f.empty:SetText(T("none"))
+    end
+    f.empty:SetShown(quiet)
     if #auto > 0 then
         hi = hi + 1
-        y = Header(f, hi, y, T("auto"), #auto)
+        y = Header(f, hi, y, { title = T("auto") })
         f.padSections = f.padSections + 1
-        for n, item in ipairs(auto) do
+        for k, item in ipairs(auto) do
             ri = ri + 1
-            y = AutoRow(f, ri, y, item, n % 2 == 1)
+            y = AutoRow(f, ri, y, item, k % 2 == 1)
             local r = f.pool["r" .. ri]
             r.pad = { section = f.padSections }
             f.padLines[#f.padLines + 1] = r
         end
-        y = y + 8
+        y = y + 12
     end
-    if not f.empty then
-        f.empty = Text(f.body, "GameFontHighlight", STYLE.dim)
-        f.empty:SetPoint("TOPLEFT", 0, -8)
-        f.empty:SetText(T("none"))
-    end
-    f.empty:SetShown(y == 0)
-    if y > 0 then y = y - 8 end
+    if y > 0 then y = y - 12 end
+    f.body:SetHeight(math.max(y, 36))
     local content = math.max(y, 36)
-    f.body:SetHeight(content)
 
     -- The window fits its list, up to a limit; the list scrolls past it.
     local head = PAD + f.title:GetStringHeight() + 6 + f.sub:GetStringHeight() + 14
@@ -1412,11 +1588,11 @@ function C:RepairPicks()
     return fixed
 end
 
--- A window nobody asked for would take the controller's buttons in the middle of play: with the Gamepad
--- interface the chat line is all, and the player opens the window when it suits them.
-function C:OpenUnasked()
+-- At the start the window opens with the controller too (it is worked with the pad). Later, a window nobody asked
+-- for would take the controller's buttons in the middle of play: with the Gamepad interface the chat line is all.
+function C:OpenUnasked(atStart)
     local pad = _G.MonraGamepad
-    if pad and pad.IsGamepadStyle and pad.IsGamepadStyle() then return end
+    if not atStart and pad and pad.IsGamepadStyle and pad.IsGamepadStyle() then return end
     self:Open()
 end
 
@@ -1467,7 +1643,7 @@ function C:OnLogin()
         self.ready = true
         local fixed = self:RepairPicks()
         local unasked = self:Announce()
-        if unasked > 0 or fixed > 0 then self:OpenUnasked() end
+        if unasked > 0 or fixed > 0 then self:OpenUnasked(true) end
         if not self.ticker and C_Timer and C_Timer.NewTicker then
             self.ticker = C_Timer.NewTicker(RECHECK_EVERY, function()
                 local center = _G.MonraConflictCenter

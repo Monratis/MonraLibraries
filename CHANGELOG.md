@@ -1,3 +1,56 @@
+## 1.4.1.18
+
+- Settings pages can show a wide preview under a setting.
+
+## 1.4.1.19
+
+- Knows the bags by their new addon folder, MonraUIBags (Monra UI).
+
+## 1.4.1.20
+
+- "Who does what" has a new look: one card per other addon, "Ours for all", and a button that turns the whole addon off (or back on).
+- For ElvUI, GW2 UI and Tukui, picking ours now switches their matching module off and picking theirs gives it back (after a reload).
+
+## 1.4.1.17
+
+- Theme colours painted again and again no longer make new memory each time.
+
+## 1.4.1.15
+
+## 1.4.1.16
+
+- A new shared theme, "Canvas": neutral charcoal with gold, the look of Monra UI's windows.
+
+- Switching something that needs a reload no longer asks at once: the question comes when you close the window, and "Reload to apply" stays on it.
+
+## 1.4.1.14
+
+- Edit mode: blocks that allow it get Shorter / Longer buttons (minus and equals keys; with a controller Back, then D-pad left and right).
+
+## 1.4.1.13
+
+- On-screen chat keyboard for the controller (and the mouse), with letters for the language of your game (Polish on an English client) or one you pick. Under the Gamepad UI it opens with the game's chat; also from Monra Addons, "All addons", "Open keyboard", or a key binding.
+
+## 1.4.1.12
+
+- "Who does what" opens at login with a controller too when it has a new question.
+
+## 1.4.1.11
+
+- Edit mode for every Monra addon: move all their blocks on one screen, with a grid and snapping, by mouse, keyboard or controller. A block can be attached to another, or take its width or height. Open it with "Move frames" in Monra Addons or `/mlib edit`. The blocks can also be dragged while the game's own Edit Mode is open.
+
+## 1.4.1.10
+
+- Themes for the Monra addons (Monra, Midnight, Rustic, Emerald, Black), with the class colour or the theme's own as the accent. Picked in Monra Addons under "All addons"; every addon also has a choice of its own.
+
+## 1.4.1.9
+
+- Monra Addons lists Monra UI, the core of the EasyBags and unit frames modules.
+
+## 1.4.1.8
+
+- A window beside the game can be handed the controller directly (used by Quest Buddy for the game's quest shortcut).
+
 ## 1.4.1.7
 
 - With a controller, closing "Who does what" goes back to Monra Addons.

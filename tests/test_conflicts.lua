@@ -11,7 +11,7 @@ local center, E = MonraConflictCenter, MonraConflicts
 local db, account, ours, theirs, shared = {}, {}, { autoSell = true }, {}, {}
 local quiet = {}
 local bags = E:New({
-    folder = "MonraBagSystem", title = "Bags", command = "/eb conflicts",
+    folder = "MonraUIBags", title = "Bags", command = "/eb conflicts",
     store = function() return db end,
     accountStore = function() return account end,
     features = {
@@ -52,13 +52,13 @@ check("marked", bags:Rows()[1].asked, true)
 -- picking us turns theirs off and keeps the unset value; picking them gives exactly that back
 bags:Choose(elv, "us")
 check("theirs off", theirs.sell, false)
-check("handled, ours", bags:Handled()[1].owner, "MonraBagSystem")
+check("handled, ours", bags:Handled()[1].owner, "MonraUIBags")
 check("ours runs", bags:Yields("vendor.autoSell"), false)
 bags:Choose(elv, "them")
 check("unset given back as unset", theirs.sell, nil)
 check("our setting follows", ours.autoSell, false)
 check("we yield", bags:Yields("vendor.autoSell"), true)
-check("handled, theirs", bags:Handled()[1].off, "MonraBagSystem")
+check("handled, theirs", bags:Handled()[1].off, "MonraUIBags")
 theirs.sell = false
 check("theirs switched off by hand: ours is back", bags:Yields("vendor.autoSell"), false)
 theirs.sell = nil
@@ -117,7 +117,7 @@ local quest = E:New({
 })
 local sells = true
 MonraBagSystemAPI = { SellsJunk = function() return sells end }
-loaded.QuestTrackerPro, loaded.MonraBagSystem, loaded.ElvUI = true, true, true
+loaded.QuestTrackerPro, loaded.MonraUIBags, loaded.ElvUI = true, true, true
 check("sibling owns", quest:Yields("vendor.autoSell"), true)
 check("no question about it", #quest:Rows(), 1)
 check("automatic row", quest:Rows()[1].auto, true)
@@ -128,7 +128,7 @@ check("told once", #quest:NewNotes(), 1)
 check("not twice", #quest:NewNotes(), 0)
 local handed = bags:Handled()[1]
 check("owner reports the hand-over too", handed.off, "QuestTrackerPro")
-check("owner is us", handed.owner, "MonraBagSystem")
+check("owner is us", handed.owner, "MonraUIBags")
 db.choices = { [elv] = "them" }
 check("owner gave it away: reports who does it", bags:Handled()[1].owner, "ElvUI")
 db.choices = {}
@@ -202,3 +202,25 @@ local m = E:New({ folder = "X", title = "X", store = function() return old.saved
 m:Store()
 m:Store()
 check("migrated once", moved, 1)
+
+-- MonraSuites: a whole interface's part is turned off and given back
+dofile("Libs/MonraSuites.lua")
+local eui = { private = { actionbar = { enable = true }, auras = { enable = true, disableBlizzard = true },
+    general = { minimap = { enable = false } } }, db = { general = {}, unitframe = { units = {} } } }
+ElvUI = { eui }
+local bars = MonraSuites.Rule("ElvUI", "bars")
+check("suite: ElvUI bars are on", (bars.profile() ~= nil and bars.on() == true) and true or false, true)
+local saved = bars.save()
+bars.off()
+check("suite: bars off", (eui.private.actionbar.enable == false and bars.on() == false) and true or false, true)
+bars.restore(nil, saved)
+check("suite: bars given back", (eui.private.actionbar.enable == true) and true or false, true)
+local hud = MonraSuites.Rule("ElvUI", "hud")
+saved = hud.save()
+hud.off()
+check("suite: hud off", (eui.private.auras.disableBlizzard == false and hud.on() == false) and true or false, true)
+hud.restore(nil, saved)
+check("suite: hud given back as it was", (eui.private.general.minimap.enable == false and eui.private.auras.disableBlizzard == true) and true or false, true)
+check("suite: no table, no question", (MonraSuites.Rule("ElvUI", "group").profile() == nil) and true or false, true)
+check("suite: no such part", (MonraSuites.Rule("ElvUI", "tracker") == nil) and true or false, true)
+ElvUI = nil

@@ -10,16 +10,25 @@ end
 -- The names of Bindings.xml in the game's key bindings.
 BINDING_HEADER_MONRALIBRARIES = "Monra"
 BINDING_NAME_MONRAGAMEPAD_PASS = "Controller: use Monra panels and pop-ups"
+BINDING_NAME_MONRAKEYBOARD_TOGGLE = "On-screen chat keyboard"
 
 SLASH_MONRALIBRARIES1 = "/mlib"
 SlashCmdList.MONRALIBRARIES = function(message)
     if message == "hub" then return MonraHub:Toggle() end
+    if message == "edit" then return MonraEditMode.Toggle() end
     local size = message and message:match("^size%s+(%S+)")
     if size then
         local percent = tonumber((size:gsub("%%", "")))
         if not percent and size ~= "reset" then return say("/mlib size 70-150, or /mlib size reset") end
         MonraScale.Set(percent and percent / 100)
         return say(("window size: %d%%"):format(MonraScale.Get() * 100 + 0.5))
+    end
+    local theme = message and message:match("^theme%s*(%S*)")
+    if theme then
+        if theme == "auto" or theme == "class" or theme == "own" then MonraTheme.SetAccent(theme == "own" and "theme" or theme)
+        elseif MonraTheme.THEMES[theme] then MonraTheme.Set(theme)
+        else return say("/mlib theme " .. table.concat(MonraTheme.ORDER, " | ") .. " | auto | class | own") end
+        return say("theme: " .. MonraTheme.THEMES[MonraTheme.Get()].name)
     end
     if message == "screen" then
         local w, h

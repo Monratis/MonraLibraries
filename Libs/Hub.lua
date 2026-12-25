@@ -12,7 +12,11 @@ local ADDONS = {
     { folder = "WhoWonThat", quick = { "WWT_ROLLWINDOW", "WWT_ROLLBUTTONS", "WWT_AUTOJUNK" }, title = "Who Won That", section = "Gameplay", slash = "WHOWONTHAT", arg = "options",
         command = "/wwt", window = "book", open = "Loot book",
         about = "Every loot roll live, who won it, auto rolls and a dungeon loot summary.", slug = "who-won-that", repo = "WhowonThat" },
-    { folder = "MonraBagSystem", quick = { "MONRABAG_autoSellJunk", "MONRABAG_autoRepair", "MONRABAG_hideBagSlots" }, title = "EasyBags", section = "Gameplay", slash = "MONRABAGSYSTEM",
+    { folder = "MonraUI", quick = { "MUI_easybags", "MUI_units", "MUI_group", "MUI_healer", "MUI_buffs", "MUI_bars" }, title = "Monra UI", section = "Gameplay", slash = "MONRAUI", arg = "", command = "/mui",
+        window = "", open = "Open",
+        about = "Our own interface in modules: bags, unit frames, raid frames and action bars, each switched on by you.",
+        slug = "monra-bag-system", repo = "WowForeverMonraBags" },
+    { folder = "MonraUIBags", quick = { "MONRABAG_autoSellJunk", "MONRABAG_autoRepair", "MONRABAG_hideBagSlots" }, title = "Bags", section = "Gameplay", slash = "MONRABAGSYSTEM",
         arg = "options", command = "/eb", window = "", open = "Open bags",
         about = "Bags and bank in one window: categories, auto-sell junk and auto-repair.",
         slug = "monra-bag-system", repo = "WowForeverMonraBags" },
@@ -58,24 +62,20 @@ local TOP = 114 -- with the row of addons under them
 local FOOT, RIBBON = 52, 48 -- the buttons at the bottom; the news above them on an addon's page
 local BANNER = 84 -- the painted strip over the settings
 local TAB, TAB_GAP = 34, 4
-local GOLD = { 0.83, 0.66, 0.33 }
-local GOLD_TEXT = { 1, 0.87, 0.56 }
 local TITLE_FONT = "QuestFont_Super_Huge" -- the game's own fonts, so every language of the client reads
-local STYLE = MonraConflictCenter.STYLE
--- the accent is the colour of the character's class (changed in place: the "Who does what" window shares it),
--- and so is the word "Monra" wherever the name is written
+local Theme = MonraTheme
+local STYLE = Theme.STYLE
+-- the word "Monra" is in the colour of the character's class wherever the name is written
 local TITLE = NAME
 do
-    local class = UnitClass and select(2, UnitClass("player"))
-    local colors = CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS
-    local c = class and colors and colors[class]
-    if c then
-        STYLE.accent[1], STYLE.accent[2], STYLE.accent[3] = c.r, c.g, c.b
+    local r, g, b = Theme.ClassColor()
+    if r then
         TITLE = ("|cff%02x%02x%02xMonra|r Addons"):format(
-            math.floor(c.r * 255 + 0.5), math.floor(c.g * 255 + 0.5), math.floor(c.b * 255 + 0.5))
+            math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))
     end
 end
-local DIM = { 0.76, 0.76, 0.8 } -- the hub's secondary text: brighter than the shared one, to read at a glance
+local DIM = STYLE.muted -- the hub's secondary text: brighter than the shared one, to read at a glance
+local GOLD, GOLD_TEXT = STYLE.trim, STYLE.heading -- the lines and headings: gold under Monra, else the theme's
 local CIRCLE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local LOGO = "Interface\\AddOns\\MonraLibraries\\icon.tga"
 local MEDIA = "Interface\\AddOns\\MonraLibraries\\Media\\" -- icons of the public addons, for who lacks them
@@ -83,7 +83,7 @@ local MEDIA = "Interface\\AddOns\\MonraLibraries\\Media\\" -- icons of the publi
 -- and loading bar, a little over two units wide for one high
 local SCREEN = "Interface\\Glues\\LoadingScreens\\LoadScreen"
 local ART = { QuestTrackerPro = SCREEN .. "WailingCaverns", WhoWonThat = SCREEN .. "ZulFarrak",
-    MonraBagSystem = SCREEN .. "DeadMines", MonraUtilities = SCREEN .. "Gnomeregan",
+    MonraUIBags = SCREEN .. "DeadMines", MonraUI = SCREEN .. "Stratholme", MonraUtilities = SCREEN .. "Gnomeregan",
     PrivateFriendsList = SCREEN .. "DireMaul", MonraLibraries = SCREEN .. "Maraudon" }
 local ART_SHAPE, ART_TOP, ART_BOTTOM = 2.26, 0.23, 0.82
 
@@ -99,7 +99,7 @@ local function isLoaded(folder)
 end
 
 local function fill(texture, color, alpha)
-    texture:SetColorTexture(color[1], color[2], color[3], alpha or color[4] or 1)
+    Theme.Fill(texture, color, alpha)
 end
 
 local function background(frame, color, alpha)
@@ -118,15 +118,20 @@ local function rect(parent, layer, color, alpha, x, y, width, height)
 end
 
 -- a soft fade of one color; games without gradients get it flat and faint
+local fades = setmetatable({}, { __mode = "k" })
 local function fade(texture, color, fromAlpha, toAlpha, direction)
+    fades[texture] = { color, fromAlpha, toAlpha, direction }
     texture:SetColorTexture(1, 1, 1, 1)
     if texture.SetGradient and CreateColor then
         texture:SetGradient(direction or "VERTICAL", CreateColor(color[1], color[2], color[3], fromAlpha),
             CreateColor(color[1], color[2], color[3], toAlpha))
     else
-        fill(texture, color, (fromAlpha + toAlpha) / 2)
+        texture:SetColorTexture(color[1], color[2], color[3], (fromAlpha + toAlpha) / 2)
     end
 end
+Theme.OnChanged(function()
+    for texture, at in pairs(fades) do fade(texture, at[1], at[2], at[3], at[4]) end
+end)
 
 -- the 1 unit lines, kept at one screen pixel or more when the windows are scaled down
 local lines = setmetatable({}, { __mode = "k" })
@@ -162,14 +167,8 @@ local function text(parent, font, color)
     local line = parent:CreateFontString(nil, "OVERLAY", font)
     bigger(line)
     line:SetJustifyH("LEFT")
-    line:SetTextColor(color[1], color[2], color[3])
+    Theme.Text(line, color, 1)
     return line
-end
-
--- the class colour darkened, so white text reads on it whatever the class (white and yellow too)
-local function shade(factor)
-    local a = STYLE.accent
-    return { a[1] * factor, a[2] * factor, a[3] * factor }
 end
 
 -- look: nil (quiet), "primary" (filled: the main action), "accent" (outlined in the class colour)
@@ -188,12 +187,12 @@ local function button(parent, label, width, height, onClick, centered, look)
     if centered then b.label:SetJustifyH("CENTER") end
     b.label:SetText(label)
     local function rest()
-        if look == "primary" then fill(b.bg, shade(0.55), 1) else fill(b.bg, STYLE.panel) end
+        if look == "primary" then fill(b.bg, STYLE.strong, 1) else fill(b.bg, STYLE.panel) end
     end
     rest()
     b:SetScript("OnEnter", function(self)
         if look == "primary" then
-            fill(self.bg, shade(0.68), 1)
+            fill(self.bg, STYLE.strongHi, 1)
         elseif look then
             fill(self.bg, STYLE.accent, 0.18) -- "accent" and "flat"
         else
@@ -222,7 +221,7 @@ end
 function Hub:Icon(addon) return addonIcon(addon) end
 
 -- Small, an emblem's "Monra" and ribbon turn to mud: the header shows just the picture in its middle
-local EMBLEM = { QuestTrackerPro = true, WhoWonThat = true, MonraBagSystem = true, MonraLibraries = true }
+local EMBLEM = { QuestTrackerPro = true, WhoWonThat = true, MonraUIBags = true, MonraLibraries = true }
 local function closeUp(texture, folder)
     if EMBLEM[folder] then texture:SetTexCoord(0.275, 0.725, 0.3, 0.75) end
 end
@@ -304,7 +303,7 @@ function Hub:ShowMenu(owner, choices, current, pick)
         b:SetPoint("TOPLEFT", 1 + math.floor((i - 1) / rows) * 240, -1 - ((i - 1) % rows) * 26)
         b.label:SetText(choice.label)
         local color = choice.value == current and STYLE.accent or STYLE.text
-        b.label:SetTextColor(color[1], color[2], color[3])
+        Theme.Text(b.label, color, 1)
         b.pick = function() pick(choice.value) end
         b:Show()
     end
@@ -393,13 +392,13 @@ local function toggle(f, onClick)
     box:SetScript("OnClick", onClick)
     return box, function(on)
         word:SetText(on and "On" or "Off")
-        word:SetTextColor(on and 1 or DIM[1], on and 1 or DIM[2], on and 1 or DIM[3])
+        Theme.Text(word, on and { 1, 1, 1 } or DIM, 1)
         local color = on and STYLE.accent or STYLE.border
-        left:SetVertexColor(color[1], color[2], color[3])
-        right:SetVertexColor(color[1], color[2], color[3])
+        Theme.Vertex(left, color, 1)
+        Theme.Vertex(right, color, 1)
         fill(middle, color)
         local dot = on and STYLE.bg or DIM
-        knob:SetVertexColor(dot[1], dot[2], dot[3])
+        Theme.Vertex(knob, dot, 1)
         knob:ClearAllPoints()
         knob:SetPoint(on and "RIGHT" or "LEFT", on and -2 or 2, 0)
     end
@@ -509,7 +508,7 @@ local function slide(f, range, onValue)
     local thumb = slider:CreateTexture(nil, "OVERLAY")
     thumb:SetTexture(CIRCLE)
     thumb:SetSize(14, 14)
-    thumb:SetVertexColor(STYLE.accent[1], STYLE.accent[2], STYLE.accent[3])
+    Theme.Vertex(thumb, STYLE.accent, 1)
     slider:SetThumbTexture(thumb)
     slider:SetMinMaxValues(range.min, range.max)
     slider:SetValueStep(range.step)
@@ -589,6 +588,47 @@ function BUILD.edit(parent, row, width)
     return f
 end
 
+-- A wide picture of what the settings above do (api.CreatePreviewInitializer): a small caption over a framed stage,
+-- the addon's drawing centred in it.
+local STAGE_PAD, STAGE_TOP = 14, 26
+function BUILD.preview(parent, row, width)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetSize(width, 1)
+    local caption = text(f, "GameFontHighlightSmall", DIM)
+    caption:SetPoint("TOPLEFT", 14, -8)
+    caption:SetText(row.name)
+    local stage = CreateFrame("Frame", nil, f)
+    stage:SetPoint("TOPLEFT", 12, -STAGE_TOP)
+    stage:SetPoint("BOTTOMRIGHT", -12, 8)
+    background(stage, STYLE.text, 0.03)
+    outline(stage, STYLE.border)
+    local inner = width - 24 - 2 * STAGE_PAD
+    local picture = CreateFrame("Frame", nil, stage)
+    picture:SetPoint("TOP", 0, -STAGE_PAD)
+    picture:SetSize(inner, 1)
+    local ok, height, repaint = pcall(row.build, picture, inner)
+    if not ok then
+        geterrorhandler()(height)
+        height, repaint = 1, nil
+    end
+    local function fit(tall)
+        picture:SetHeight(tall)
+        f.height = STAGE_TOP + tall + 2 * STAGE_PAD + 8
+        f:SetHeight(f.height)
+    end
+    fit(height or 1)
+    f.refresh = function()
+        if not repaint then return end
+        local fine, new = pcall(repaint)
+        if not fine then
+            geterrorhandler()(new)
+        elseif type(new) == "number" then
+            fit(new)
+        end
+    end
+    return f
+end
+
 -- A setting picked from pictures (see HubSettings.lua): its name, then one card per choice side by side, each with
 -- what the addon draws in it, its label and a short note. The chosen card wears the accent colour; a click picks one.
 local CARD_GAP, CARD_PAD = 12, 10
@@ -602,10 +642,10 @@ local function drawCard(card, chosen, hovered)
     end
     fill(card.bg, chosen and STYLE.accent or STYLE.text, chosen and 0.10 or hovered and 0.05 or 0.02)
     local ring = chosen and STYLE.accent or DIM
-    card.ring:SetVertexColor(ring[1], ring[2], ring[3])
+    Theme.Vertex(card.ring, ring, 1)
     card.dot:SetShown(chosen)
     local text = chosen and STYLE.text or DIM
-    card.label:SetTextColor(text[1], text[2], text[3])
+    Theme.Text(card.label, text, 1)
 end
 
 -- the four sides of a 1 pixel frame, `inset` pixels in
@@ -642,12 +682,12 @@ function BUILD.picture(parent, row, width)
         Hub:Refresh()
     end
 
-    local count = #row.choices
-    local cardWidth = math.floor((width - 24 - (count - 1) * CARD_GAP) / count)
+    -- four side by side at most; more wrap to further lines
+    local count, across = #row.choices, math.min(#row.choices, 4)
+    local cardWidth = math.floor((width - 24 - (across - 1) * CARD_GAP) / across)
     local cards = {}
     for i, choice in ipairs(row.choices) do
         local card = CreateFrame("Button", nil, f)
-        card:SetPoint("TOPLEFT", 12 + (i - 1) * (cardWidth + CARD_GAP), -34)
         card:SetSize(cardWidth, 100)
         card.bg = background(card, STYLE.text, 0.02)
         card.edges, card.inner = sides(card, 0), sides(card, 1)
@@ -663,7 +703,7 @@ function BUILD.picture(parent, row, width)
         card.ring = circle(card, "ARTWORK", 14)
         card.dot = circle(card, "OVERLAY", 6)
         card.dot:SetPoint("CENTER", card.ring)
-        card.dot:SetVertexColor(STYLE.bg[1], STYLE.bg[2], STYLE.bg[3])
+        Theme.Vertex(card.dot, STYLE.bg, 1)
         card.label = text(card, "GameFontHighlight", STYLE.text)
         card.label:SetText(choice.label)
         card.label:SetWordWrap(false)
@@ -693,7 +733,10 @@ function BUILD.picture(parent, row, width)
             end
         end
         local tall = CARD_PAD + picture + 12 + 16 + (note > 0 and note + 4 or 0) + CARD_PAD
-        for _, card in ipairs(cards) do
+        for i, card in ipairs(cards) do
+            local line = math.floor((i - 1) / across)
+            card:ClearAllPoints()
+            card:SetPoint("TOPLEFT", 12 + ((i - 1) % across) * (cardWidth + CARD_GAP), -34 - line * (tall + CARD_GAP))
             local y = CARD_PAD + picture + 12
             -- a shorter picture sits in the middle of the room the tallest one takes
             card.picture:ClearAllPoints()
@@ -706,7 +749,8 @@ function BUILD.picture(parent, row, width)
             card.note:ClearAllPoints()
             card.note:SetPoint("TOPLEFT", CARD_PAD + 24, -y - 19)
         end
-        f.height = 34 + tall + 12
+        local lines = math.ceil(count / across)
+        f.height = 34 + lines * tall + (lines - 1) * CARD_GAP + 12
         f:SetHeight(f.height)
     end
 
@@ -787,7 +831,7 @@ function Hub:Layout(page)
             widget:SetPoint("TOPLEFT", 0, -y)
             if row.kind == "header" or row.kind == "module" then
                 y, shade = y + widget.height + 4, 0
-            elseif row.kind == "picture" then
+            elseif row.kind == "picture" or row.kind == "preview" then
                 y = y + widget.height + 4
             else
                 -- every other line a little lighter
@@ -827,7 +871,7 @@ function Hub:ShowPage(number)
     for i, tab in ipairs(frame.pageTabs) do
         local on = i == number
         local color = on and GOLD_TEXT or DIM
-        tab.label:SetTextColor(color[1], color[2], color[3])
+        Theme.Text(tab.label, color, 1)
         fill(tab.bg, STYLE.accent, on and 0.14 or 0)
         tab.line:SetShown(on)
     end
@@ -1005,7 +1049,7 @@ function Hub:SetInfo(folder, fn)
     self.info[folder] = fn
 end
 
-Hub:SetInfo("MonraBagSystem", function()
+Hub:SetInfo("MonraUIBags", function()
     local free = C_Container and C_Container.GetContainerNumFreeSlots
     local slots = C_Container and C_Container.GetContainerNumSlots
     if not (free and slots) then return end
@@ -1104,7 +1148,7 @@ function Hub:BuildHome()
     home.version = text(home, "GameFontHighlightSmall", DIM)
     home.version:SetPoint("TOPLEFT", LEFT + 8, -160)
     home.rows = {}
-    for i = 1, 3 do home.rows[i] = quickRow(home, i) end
+    for i = 1, 6 do home.rows[i] = quickRow(home, i) end
 
     home.open = button(home, "Open", 280, 50, function() Hub:OpenAddon(Hub.selected) end, true, "primary")
     home.open.label:SetFontObject("GameFontNormalLarge")
@@ -1181,7 +1225,7 @@ function Hub:ShowHome(index)
     local shown = 0
     for _, id in ipairs(addon.quick or {}) do
         local row = setting(model, id)
-        if row and shown < 3 then
+        if row and shown < 6 then
             shown = shown + 1
             local line = home.rows[shown]
             line.row = row
@@ -1190,7 +1234,7 @@ function Hub:ShowHome(index)
             line:Show()
         end
     end
-    for i = shown + 1, 3 do home.rows[i]:Hide() end
+    for i = shown + 1, 6 do home.rows[i]:Hide() end
     -- an older version of the addon has no lines here: its notes, and a way to its own settings
     local notes = loaded and not model and metadata(addon.folder, "Notes")
     if notes then home.about:SetText(notes) end
@@ -1271,7 +1315,7 @@ function Hub:Select(index, view)
         tab.icon:SetAlpha(not isLoaded(ADDONS[i].folder) and 0.4 or on and 1 or 0.92)
         for _, edge in ipairs(tab.edges) do edge:SetShown(on) end
         local color = on and GOLD_TEXT or isLoaded(ADDONS[i].folder) and STYLE.text or DIM
-        tab.label:SetTextColor(color[1], color[2], color[3])
+        Theme.Text(tab.label, color, 1)
     end
 
     local home = view == "home"
@@ -1331,6 +1375,7 @@ function Hub:SyncFooter()
     local home, page = self.view == "home", self.page
     f.hint:SetShown(not pad and home)
     f.conflicts:SetShown(not pad)
+    f.edit:SetShown(not pad)
     f.reset:SetShown(not home and page ~= nil and not page.canvas)
     f.done:SetShown(not pad)
     f.conflicts:ClearAllPoints()
@@ -1339,11 +1384,17 @@ function Hub:SyncFooter()
     else
         f.conflicts:SetPoint("BOTTOMLEFT", LEFT, 10)
     end
+    f.edit:ClearAllPoints()
+    if home then
+        f.edit:SetPoint("RIGHT", f.conflicts, "LEFT", -10, 0)
+    else
+        f.edit:SetPoint("LEFT", f.conflicts, "RIGHT", 10, 0)
+    end
     f.reset:ClearAllPoints()
     if pad then
         f.reset:SetPoint("BOTTOMRIGHT", -LEFT, 10) -- the hints have the left
     else
-        f.reset:SetPoint("LEFT", f.conflicts, "RIGHT", 10, 0)
+        f.reset:SetPoint("LEFT", f.edit, "RIGHT", 10, 0)
     end
     f.reload:ClearAllPoints()
     if pad and f.reset:IsShown() then
@@ -1351,11 +1402,11 @@ function Hub:SyncFooter()
     elseif pad then
         f.reload:SetPoint("BOTTOMRIGHT", -LEFT, 10)
     elseif home then
-        f.reload:SetPoint("RIGHT", f.conflicts, "LEFT", -10, 0)
+        f.reload:SetPoint("RIGHT", f.edit, "LEFT", -10, 0)
     elseif f.reset:IsShown() then
         f.reload:SetPoint("LEFT", f.reset, "RIGHT", 10, 0)
     else
-        f.reload:SetPoint("LEFT", f.conflicts, "RIGHT", 10, 0)
+        f.reload:SetPoint("LEFT", f.edit, "RIGHT", 10, 0)
     end
     self:MarkPad(pad)
 end
@@ -1383,7 +1434,7 @@ function Hub:Find(query)
         local model = isLoaded(addon.folder) and self:Model(addon.folder)
         for number, page in ipairs(model and model.pages or {}) do
             for position, row in ipairs(page.rows) do
-                if row.kind ~= "header" and ((row.name or "") .. " " .. (row.tooltip or "")):lower()
+                if row.kind ~= "header" and row.kind ~= "preview" and ((row.name or "") .. " " .. (row.tooltip or "")):lower()
                     :find(query, 1, true) then
                     found[#found + 1] = { addon = i, page = number, row = position, label = row.name,
                         where = addon.title .. " > " .. page.title }
@@ -1512,7 +1563,26 @@ function Hub:OpenConflicts()
     end)
 end
 
+-- Asked once, when the window is closed with a change waiting: never in the middle of switching things.
+StaticPopupDialogs = StaticPopupDialogs or {}
+StaticPopupDialogs.MONRA_RELOAD = {
+    text = "Monra Addons: reload the interface to apply your changes?",
+    button1 = "Reload",
+    button2 = "Later",
+    OnAccept = function() ReloadUI() end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+}
+
+function Hub:AskReload()
+    if not self.pendingReload or self.frame:IsShown() then return end
+    self.pendingReload = nil
+    if StaticPopup_Show then StaticPopup_Show("MONRA_RELOAD") end
+end
+
 function Hub:NeedReload()
+    self.pendingReload = true
     self.frame.reload:Show()
     self:SyncFooter()
 end
@@ -1551,7 +1621,7 @@ end
 -- The page "All addons".
 Hub:Register("MonraLibraries", function(api)
     local S = api.Settings
-    local category = S.RegisterVerticalLayoutCategory()
+    local category, layout = S.RegisterVerticalLayoutCategory()
     local setting = S.RegisterProxySetting(category, "MONRA_WINDOW_SIZE", S.VarType.Number, "Window size", 100,
         function() return math.floor(MonraScale.Get() * 100 + 0.5) end,
         function(value) MonraScale.Set(value / 100) end)
@@ -1560,6 +1630,39 @@ Hub:Register("MonraLibraries", function(api)
     range.onRelease = true
     S.CreateSlider(category, setting, range,
         "Size of every Monra window and panel, on top of each addon's own size. Windows never grow past the screen.")
+    S.CreateDropdown(category, S.RegisterProxySetting(category, "MONRA_THEME", S.VarType.String, "Theme",
+        Theme.ORDER[1], Theme.Get, Theme.Set), function()
+            local list = S.CreateControlTextContainer()
+            for _, id in ipairs(Theme.ORDER) do list:Add(id, Theme.THEMES[id].name) end
+            return list:GetData()
+        end, "The colours of this window. Every Monra addon has its own theme choice; those left on the same as Monra Addons follow this one.")
+    S.CreateDropdown(category, S.RegisterProxySetting(category, "MONRA_THEME_ACCENT", S.VarType.String,
+        "Accent colour", "auto", Theme.GetAccent, Theme.SetAccent), function()
+            local list = S.CreateControlTextContainer()
+            list:Add("auto", "As the theme (Monra: class)")
+            list:Add("class", "Class colour")
+            list:Add("theme", "The theme's own")
+            return list:GetData()
+        end, "The highlight colour: your character's class, or the one the theme comes with.")
+    api.CreateSettingsButtonInitializer("Frames on screen", "Move frames", function()
+        if MonraHub.frame then MonraHub.frame:Hide() end
+        MonraEditMode.Open()
+    end, "Every Monra addon's frames on one screen: drag them, or move them with the keys or a controller.")
+    if MonraKeyboard then
+        layout:AddInitializer(api.CreateSettingsButtonInitializer("Chat keyboard", "Open keyboard", function()
+            if MonraHub.frame then MonraHub.frame:Hide() end
+            MonraKeyboard.Open()
+        end, "An on-screen keyboard for chat: type with the controller or the mouse."))
+        S.CreateCheckbox(category, S.RegisterProxySetting(category, "MONRA_KEYBOARD_AUTO", S.VarType.Boolean,
+            "Keyboard opens with the chat (controller)", true, MonraKeyboard.Auto, MonraKeyboard.SetAuto),
+            "Under the Gamepad UI, opening the game's chat (Start menu, Chat) brings the on-screen keyboard up.")
+        S.CreateDropdown(category, S.RegisterProxySetting(category, "MONRA_KEYBOARD_LANGUAGE", S.VarType.String,
+            "Keyboard letters", "auto", MonraKeyboard.LanguageChoice, MonraKeyboard.SetLanguage), function()
+                local list = S.CreateControlTextContainer()
+                for _, language in ipairs(MonraKeyboard.LANGUAGES) do list:Add(language[1], language[2]) end
+                return list:GetData()
+            end, "The letters on the on-screen keyboard. As the game: after the language of your client (an English one gives Polish letters, as the game has no Polish client).")
+    end
     -- (until now only /mlib auctionator and /mlib wheel)
     local function db()
         MonraLibrariesDB = MonraLibrariesDB or {}
@@ -2112,6 +2215,7 @@ function Hub:Build()
     background(f, STYLE.bg, 1) -- solid: a window open behind would show through the text
     outline(f, GOLD, 1)
     f:Hide()
+    f:HookScript("OnHide", function() Hub:AskReload() end)
     table.insert(UISpecialFrames, "MonraHubFrame") -- Esc closes it
 
     -- the header in two rows: the name with search and close, then the addons as tabs, as games lay out their menus
@@ -2327,6 +2431,10 @@ function Hub:Build()
     rect(f, "BORDER", GOLD, 0.35, 1, HEIGHT - FOOT, WIDTH - 2, 1)
     local conflicts = button(f, "Who does what", 160, 32, function() Hub:OpenConflicts() end, true)
     f.conflicts = conflicts
+    f.edit = button(f, "Move frames", 130, 32, function()
+        f:Hide()
+        MonraEditMode.Open()
+    end, true)
     conflicts:SetPoint("BOTTOMLEFT", LEFT, 10)
     f.hint = text(f, "GameFontHighlightSmall", DIM)
     f.hint:SetPoint("BOTTOMLEFT", LEFT, 20)
@@ -2341,11 +2449,11 @@ function Hub:Build()
         Hub:ResetPage()
     end, true)
     reset:SetPoint("LEFT", conflicts, "RIGHT", 10, 0)
-    reset.label:SetTextColor(DIM[1], DIM[2], DIM[3]) -- rarely wanted
+    Theme.Text(reset.label, DIM, 1) -- rarely wanted
     f.reset = reset
     f.reload = button(f, "Reload to apply", 160, 32, function() ReloadUI() end, true)
     f.reload:SetPoint("LEFT", reset, "RIGHT", 10, 0)
-    f.reload.label:SetTextColor(STYLE.accent[1], STYLE.accent[2], STYLE.accent[3])
+    Theme.Text(f.reload.label, STYLE.accent, 1)
     f.reload:Hide()
     local done = button(f, "Close", 130, 32, function() f:Hide() end, true)
     done:SetPoint("BOTTOMRIGHT", -LEFT, 10)

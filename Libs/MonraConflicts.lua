@@ -3,7 +3,7 @@
 --
 -- An addon registers what it can do and whom it may collide with:
 --   local conflicts = MonraConflicts:New({
---       folder = "MonraBagSystem", title = "Monra - EasyBags", command = "/eb conflicts",
+--       folder = "MonraUIBags", title = "Monra UI", command = "/eb conflicts",
 --       store = function() return db.conflicts end,               -- per character; nil while not loaded yet
 --       accountStore = function() return accountDB.conflicts end, -- for settings all characters share
 --       features = { ["vendor.autoSell"] = {
@@ -57,13 +57,13 @@ end
 -- Between Monratis' own addons nothing is asked: the owner does it while `active()` is true, the others step aside.
 -- A new overlap goes here before it is coded.
 E.OWNERS = {
-    { feature = "vendor.autoSell", owner = "MonraBagSystem", others = { "QuestTrackerPro" },
+    { feature = "vendor.autoSell", owner = "MonraUIBags", others = { "QuestTrackerPro" },
         active = function() return apiCall("MonraBagSystemAPI", "SellsJunk") == true end },
-    { feature = "vendor.autoRepair", owner = "MonraBagSystem", others = { "QuestTrackerPro" },
+    { feature = "vendor.autoRepair", owner = "MonraUIBags", others = { "QuestTrackerPro" },
         active = function() return apiCall("MonraBagSystemAPI", "Repairs") == true end },
-    { feature = "tooltip.bankCount", owner = "MonraBagSystem", others = { "WhoWonThat" },
+    { feature = "tooltip.bankCount", owner = "MonraUIBags", others = { "WhoWonThat" },
         active = function() return apiCall("MonraBagSystemAPI", "ShowsBankCountTooltip") == true end },
-    { feature = "bank.snapshot", owner = "MonraBagSystem", others = { "QuestTrackerPro" },
+    { feature = "bank.snapshot", owner = "MonraUIBags", others = { "QuestTrackerPro" },
         active = function() return type(apiCall("MonraBagSystemAPI", "GetBankCounts")) == "table" end },
     { feature = "tooltip.partyQuestProgress", owner = "QuestTrackerPro", others = { "WhoWonThat" },
         active = function() return type(_G.QuestTrackerProAPI) == "table" end },
@@ -72,7 +72,7 @@ E.OWNERS = {
 }
 
 E.NAMES = {
-    MonraBagSystem = "Monra - EasyBags", QuestTrackerPro = "Monra - Quest Buddy", WhoWonThat = "Monra - Who Won That",
+    MonraUIBags = "Monra UI Bags", QuestTrackerPro = "Monra - Quest Buddy", WhoWonThat = "Monra - Who Won That",
 }
 
 local TEXT = {
@@ -477,6 +477,7 @@ function Provider:Rows()
             local name, choice = rule.name or rule.addon, self:Choice(rule)
             local row = { id = rule.id, label = self:RuleLabel(rule), us = self.title, them = name, choice = choice,
                 asked = asked[rule.id] == true or choice ~= nil }
+            row.folder = rule.addon -- the window offers to turn their whole addon off
             if rule.whole then row.offFolder = rule.addon end
             if state == "them" then
                 row.note = self:Text("offNote", self.title)

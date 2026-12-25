@@ -1,0 +1,1130 @@
+-- MonraEditMode: the one edit mode of the Monra addons. Every movable block of every addon registers here and is
+-- moved in the same place: with the mouse, the arrow keys or a controller, over a grid, snapping to the screen and
+-- to the other blocks. While the game's own Edit Mode is open the blocks can be dragged there too.
+--
+--   MonraEditMode.Register({
+--     key = "MyAddon:window",     -- unique
+--     group = "My Addon",         -- the addon, as the "Show" button lists it
+--     label = "Loot window",
+--     frame = frame,              -- what is moved; its middle is the place that is read
+--     load = function() return x, y end,  -- the saved place, nil for the default one
+--     save = function(x, y) end,  -- keep it and put the frame there; save(nil) puts the default place back
+--     shown = function() return true end,   -- optional: false, no handle (the block is switched off)
+--     settings = function() end,            -- optional: right click on the handle
+--     preview = function(on) end,           -- optional: show something to see while editing, and take it away
+--     placed = function() return true end,  -- optional: false while it stands elsewhere (docked): not followed
+--     anchor = "TOP",                       -- optional: the point that stays put when the block changes size
+--     noAttach = true,                      -- optional: its place is account-wide, attachments are per character
+--     width = { get = function() return w end, set = function(w) end },   -- optional, UIParent's units:
+--     height = { get = ..., set = ... },    --   the block can take another block's width / height
+--   (width.step, optional: the block also gets Shorter / Longer buttons, the minus and equals keys and the pad)
+--     snapshot = function() return any end, restore = function(any) end,  -- optional: what Cancel brings back,
+--   })                                      --   when load / save cannot say it
+--   x, y: the frame's middle from the middle of the screen, in UIParent's units.
+--
+-- A frame whose place is saved as an anchor point registers with RegisterPoint instead of load / save:
+--   MonraEditMode.RegisterPoint({ key, group, label, frame,
+--     anchor = "TOP",                       -- the frame's point that stays put when it grows ("CENTER")
+--     get = function() return saved end,    -- the addon's saved value (nil: default), in any shape
+--     put = function(saved) end,            -- write it back as it was
+--     set = function(point, x, y) end,      -- a new place: same point on the frame and on UIParent, frame units
+--     place = function() end,               -- put the frame where the saved value says
+--   })
+--
+-- A block can be attached to another: it then keeps its side and distance when that one moves or changes size.
+--   MonraEditMode.Attach(key, toKey) / Detach(key) / Follow(key)   -- Follow: after you resized a block
+--
+--   MonraEditMode.Open() / Close() / Cancel() / Toggle() / IsOpen() / Refresh()
+--   MonraEditMode.OnToggle(fn)    -- fn(open), e.g. to show dummy content while editing
+local E = MonraEditMode or {}
+MonraEditMode = E
+E.PROTOCOL = 1
+
+local SNAP, GRID = 8, 32
+local WHITE = "Interface\\Buttons\\WHITE8X8"
+
+local entries = E.entries or {}
+E.entries = entries
+local byKey = E.byKey or {}
+E.byKey = byKey
+local listeners = E.listeners or {}
+E.listeners = listeners
+
+-- nil: closed; "own": our screen; "game": handles only, over the game's Edit Mode
+local mode
+local selected, filter
+local resizing = false -- the pad's D-pad left and right change the width
+local function resizable(entry)
+    return entry ~= nil and entry.width ~= nil and entry.width.step ~= nil
+end
+local pick -- choosing another block: { what = "attach" | "width" | "height", from = entry, over = entry }
+local anchorSnapshot = {}
+local snapshot = {}
+local ui -- the frames, built on the first opening
+
+local function inCombat()
+    return InCombatLockdown and InCombatLockdown() and true or false
+end
+
+local function say(message)
+    print("|cffffd100Monra:|r " .. message)
+end
+
+local function db()
+    MonraLibrariesDB = MonraLibrariesDB or {}
+    MonraLibrariesDB.editMode = MonraLibrariesDB.editMode or {}
+    return MonraLibrariesDB.editMode
+end
+
+local function option(name)
+    return db()[name] ~= false
+end
+
+local function round(n)
+    return math.floor(n + 0.5)
+end
+
+-- One axis: the middle of a block of half size `half` moved onto the nearest line its middle or an edge comes close
+-- to. Returns the new middle and that line (nil: nothing near).
+function E.Snap(pos, half, lines, reach)
+    local best, line, at = reach or SNAP, nil, pos
+    for _, target in ipairs(lines) do
+        for offset = -1, 1 do
+            local d = target - (pos + offset * half)
+            if math.abs(d) <= best then
+                best, line, at = math.abs(d), target, pos + d
+            end
+        end
+    end
+    return at, line
+end
+
+---------------------------------------------------------------------------
+-- Where a block is
+---------------------------------------------------------------------------
+-- the middle and half size of a block in UIParent's units
+local function box(entry)
+    local frame = entry.frame
+    local x, y = frame:GetCenter()
+    if not x then return nil end
+    local k = frame:GetScale() or 1
+    local ux, uy = UIParent:GetCenter()
+    local w, h = (frame:GetWidth() or 0) * k, (frame:GetHeight() or 0) * k
+    return x * k - ux, y * k - uy, math.max(w, 60) / 2, math.max(h, 20) / 2
+end
+
+local function available(entry)
+    if entry.shown and not entry.shown() then return false end
+    return not filter or entry.group == filter
+end
+
+local function visible()
+    local out = {}
+    for _, entry in ipairs(entries) do
+        if available(entry) and box(entry) then out[#out + 1] = entry end
+    end
+    return out
+end
+
+---------------------------------------------------------------------------
+-- Attached blocks. Saved per character: the places are too.
+---------------------------------------------------------------------------
+local function anchors()
+    MonraLibrariesCharDB = MonraLibrariesCharDB or {}
+    MonraLibrariesCharDB.anchors = MonraLibrariesCharDB.anchors or {}
+    return MonraLibrariesCharDB.anchors
+end
+
+local function sign(n)
+    return n < 0 and -1 or 1
+end
+
+-- which of the block's points stays put when its size changes: -1 left / bottom, 0 middle, 1 right / top
+local function fixed(entry)
+    local anchor = entry.anchor or ""
+    return anchor:find("LEFT") and -1 or anchor:find("RIGHT") and 1 or 0,
+        anchor:find("BOTTOM") and -1 or anchor:find("TOP") and 1 or 0
+end
+
+-- a block that stands somewhere else for now (docked in a panel) neither follows nor leads
+local function placed(entry)
+    return not entry.placed or entry.placed() and true or false
+end
+
+local function words(value)
+    if type(value) ~= "table" then return value == nil and "" or tostring(value) end
+    local keys, out = {}, {}
+    for k in pairs(value) do keys[#keys + 1] = k end
+    table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+    for _, k in ipairs(keys) do
+        local v = value[k]
+        out[#out + 1] = tostring(k) .. "=" .. (type(v) == "number" and ("%.0f"):format(v) or tostring(v))
+    end
+    return table.concat(out, ";")
+end
+
+-- the saved place in words ("": the default one), to see whether something else moved the block
+local function savedPlace(entry)
+    if entry.snapshot then return words(entry.snapshot()) end
+    local x, y = entry.load()
+    return words(x and { x, y })
+end
+
+-- the side of `to` the block stands on, the gap between their edges there, and the offset along that side between
+-- the points that stay put
+local function relation(entry, to)
+    local x, y, hw, hh = box(entry)
+    local tx, ty, thw, thh = box(to)
+    if not (x and tx) then return nil end
+    local dx, dy = x - tx, y - ty
+    local fx, fy = fixed(entry)
+    local tfx, tfy = fixed(to)
+    local a = { to = to.key, saved = savedPlace(entry) }
+    if math.abs(dx) / (hw + thw) > math.abs(dy) / (hh + thh) then
+        a.side, a.gap = dx < 0 and "LEFT" or "RIGHT", round(math.abs(dx) - hw - thw)
+        a.along = round((y + fy * hh) - (ty + tfy * thh))
+    else
+        a.side, a.gap = dy < 0 and "BOTTOM" or "TOP", round(math.abs(dy) - hh - thh)
+        a.along = round((x + fx * hw) - (tx + tfx * thw))
+    end
+    return a
+end
+
+-- puts one attached block beside its own
+local function apply(key)
+    local a = anchors()[key]
+    local child, to = byKey[key], a and byKey[a.to]
+    if not (child and to) or inCombat() or not (placed(child) and placed(to)) then return end
+    if savedPlace(child) ~= a.saved then
+        -- moved or reset by something else: a reset lets go, a move is kept
+        if savedPlace(child) == "" then anchors()[key] = nil
+        else anchors()[key] = relation(child, to) or a end
+        return
+    end
+    local _, _, hw, hh = box(child)
+    local tx, ty, thw, thh = box(to)
+    if not (hw and tx) then return end
+    local fx, fy = fixed(child)
+    local tfx, tfy = fixed(to)
+    local x, y
+    if a.side == "LEFT" or a.side == "RIGHT" then
+        x = tx + (a.side == "LEFT" and -1 or 1) * (thw + hw + a.gap)
+        y = ty + tfy * thh + a.along - fy * hh
+    else
+        x = tx + tfx * thw + a.along - fx * hw
+        y = ty + (a.side == "BOTTOM" and -1 or 1) * (thh + hh + a.gap)
+    end
+    child.save(round(x), round(y))
+    a.saved = savedPlace(child)
+end
+
+-- everything that hangs on `key`
+local function follow(key, seen)
+    if E.restoring then return end
+    for childKey, a in pairs(anchors()) do
+        if a.to == key and not seen[childKey] then
+            seen[childKey] = true
+            apply(childKey)
+            follow(childKey, seen)
+        end
+    end
+end
+
+-- the block itself back beside its own (after it changed size), then whatever hangs on it
+function E.Follow(key)
+    if E.restoring then return end
+    apply(key)
+    follow(key, { [key] = true })
+    if mode then E.Refresh() end
+end
+
+-- false: they would hang on each other in a circle, one of them is not on the screen, or the block cannot hang
+function E.Attach(key, toKey)
+    local entry, to = byKey[key], byKey[toKey]
+    if not (entry and to) or entry == to or entry.noAttach or not (placed(entry) and placed(to)) then return false end
+    local up, steps = toKey, 0
+    while up and steps <= #entries do
+        if up == key then return false end
+        up, steps = anchors()[up] and anchors()[up].to, steps + 1
+    end
+    local a = relation(entry, to)
+    if not a then return false end
+    anchors()[key] = a
+    return true
+end
+
+function E.Detach(key)
+    anchors()[key] = nil
+end
+
+-- after the block was put somewhere else: it stays attached, from its new side and distance
+local function reattach(entry)
+    local a = anchors()[entry.key]
+    if a and byKey[a.to] then anchors()[entry.key] = relation(entry, byKey[a.to]) or a end
+end
+
+-- every attached block back beside its own, the ones others hang on first
+local function followAll()
+    local done = {}
+    local function settle(key)
+        local a = anchors()[key]
+        if not a or done[key] then return end
+        done[key] = true
+        settle(a.to)
+        apply(key)
+    end
+    for key in pairs(anchors()) do settle(key) end
+    if mode then E.Refresh() end
+end
+
+-- a block that changes size takes what is attached with it
+local resized, resizeQueued = {}, false
+local function watchSize(entry)
+    local frame = entry.frame
+    if not frame.HookScript then return end
+    E.watched = E.watched or setmetatable({}, { __mode = "k" })
+    if E.watched[frame] then return end
+    E.watched[frame] = entry.key
+    frame:HookScript("OnSizeChanged", function()
+        resized[E.watched[frame]] = true
+        if resizeQueued or E.restoring then return end
+        resizeQueued = true
+        C_Timer.After(0, function()
+            resizeQueued = false
+            local keys = resized
+            resized = {}
+            if inCombat() then
+                E.unfollowed = true
+                return
+            end
+            for key in pairs(keys) do
+                local a = next(anchors())
+                if a then E.Follow(key) end
+            end
+        end)
+    end)
+end
+
+---------------------------------------------------------------------------
+-- Drawing
+---------------------------------------------------------------------------
+local Theme = MonraTheme
+local STYLE = Theme and Theme.STYLE
+
+local function fill(texture, role, alpha)
+    Theme.Fill(texture, STYLE[role], alpha)
+end
+
+local function rect(parent, layer, role, alpha)
+    local t = parent:CreateTexture(nil, layer or "BACKGROUND")
+    fill(t, role, alpha)
+    return t
+end
+
+local function label(parent, size, role)
+    local text = parent:CreateFontString(nil, "OVERLAY")
+    text:SetFont(STANDARD_TEXT_FONT, size, "OUTLINE")
+    text:SetWordWrap(false)
+    Theme.Text(text, STYLE[role or "text"])
+    return text
+end
+
+local function edges(frame)
+    local list = {}
+    for i = 1, 4 do list[i] = frame:CreateTexture(nil, "BORDER") end
+    local top, bottom, left, right = list[1], list[2], list[3], list[4]
+    top:SetPoint("TOPLEFT") top:SetPoint("TOPRIGHT") top:SetHeight(1)
+    bottom:SetPoint("BOTTOMLEFT") bottom:SetPoint("BOTTOMRIGHT") bottom:SetHeight(1)
+    left:SetPoint("TOPLEFT") left:SetPoint("BOTTOMLEFT") left:SetWidth(1)
+    right:SetPoint("TOPRIGHT") right:SetPoint("BOTTOMRIGHT") right:SetWidth(1)
+    return list
+end
+
+local function guides(x, y)
+    if not ui then return end
+    ui.vertical:SetShown(x ~= nil)
+    ui.horizontal:SetShown(y ~= nil)
+    if x then ui.vertical:SetPoint("CENTER", UIParent, "CENTER", x, 0) end
+    if y then ui.horizontal:SetPoint("CENTER", UIParent, "CENTER", 0, y) end
+end
+
+local function readout()
+    if not (ui and ui.where) then return end
+    local x, y
+    if selected then x, y = box(selected) end
+    if pick then
+        local what = pick.what == "attach" and "attach to" or "take the " .. pick.what .. " of"
+        ui.where:SetText(("Choose the block to %s%s"):format(what, pick.over and ": " .. pick.over.label or "."))
+    elseif x then
+        local a = anchors()[selected.key]
+        local to = a and byKey[a.to]
+        ui.where:SetText(("%s - %s    x %d  y %d%s"):format(selected.group, selected.label, round(x), round(y),
+            to and "    attached to " .. to.label or ""))
+    else
+        ui.where:SetText("Click a block, or choose one with the arrows of the controller's shoulder buttons.")
+    end
+end
+
+local function place(entry)
+    local handle = entry.handle
+    local x, y, hw, hh = box(entry)
+    if not x then return handle:Hide() end
+    handle:SetSize(hw * 2, hh * 2)
+    handle:ClearAllPoints()
+    handle:SetPoint("CENTER", UIParent, "CENTER", x, y)
+    local on = entry == selected or (pick ~= nil and entry == pick.over)
+    -- over the game's Edit Mode its own panels stay on top
+    handle:SetFrameStrata(mode == "game" and "HIGH" or "DIALOG")
+    fill(handle.shade, on and "strong" or "panel", on and 0.85 or 0.7)
+    for _, edge in ipairs(handle.edges) do fill(edge, on and "accent" or "border", 1) end
+    handle:Show()
+end
+
+local paintActions -- the second row of buttons, built below
+
+local function redraw()
+    for _, entry in ipairs(entries) do
+        if entry.handle then
+            if mode and available(entry) then place(entry) else entry.handle:Hide() end
+        end
+    end
+    readout()
+    if paintActions then paintActions() end
+end
+
+local function applyPick(target)
+    local from, what = pick.from, pick.what
+    if not target or target == from then return end
+    if what == "attach" then
+        if not E.Attach(from.key, target.key) then say("those two cannot be attached that way round.") end
+    else
+        local size = target[what] and target[what].get()
+        if not size then
+            local _, _, hw, hh = box(target)
+            size = what == "width" and hw * 2 or hh * 2
+        end
+        from[what].set(size)
+        follow(from.key, { [from.key] = true })
+    end
+    pick = nil
+    redraw()
+end
+
+local function select_(entry)
+    if pick and entry then return applyPick(entry) end
+    if entry ~= selected and ui then ui.drop() end
+    pick = nil
+    selected = entry
+    redraw()
+end
+
+local function startPick(what)
+    if pick then
+        pick = nil
+    elseif selected and not inCombat() then
+        if what == "attach" and anchors()[selected.key] then
+            E.Detach(selected.key)
+        elseif (what == "attach" and not selected.noAttach) or (what ~= "attach" and selected[what]) then
+            pick = { what = what, from = selected }
+        end
+    end
+    redraw()
+end
+
+---------------------------------------------------------------------------
+-- Moving
+---------------------------------------------------------------------------
+local function snapLines(moving)
+    local w, h = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
+    local xs, ys = { 0, -w, w }, { 0, -h, h }
+    for _, entry in ipairs(visible()) do
+        if entry ~= moving then
+            local x, y, hw, hh = box(entry)
+            xs[#xs + 1], xs[#xs + 2], xs[#xs + 3] = x - hw, x, x + hw
+            ys[#ys + 1], ys[#ys + 2], ys[#ys + 3] = y - hh, y, y + hh
+        end
+    end
+    if mode == "own" and option("grid") then
+        for n = GRID, w, GRID do xs[#xs + 1], xs[#xs + 2] = n, -n end
+        for n = GRID, h, GRID do ys[#ys + 1], ys[#ys + 2] = n, -n end
+    end
+    return xs, ys
+end
+
+local function move(entry, x, y, snapping)
+    if inCombat() then return end
+    local lineX, lineY
+    if snapping then
+        local _, _, hw, hh = box(entry)
+        local xs, ys = snapLines(entry)
+        x, lineX = E.Snap(x, hw, xs)
+        y, lineY = E.Snap(y, hh, ys)
+    end
+    local w, h = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
+    x, y = math.max(-w, math.min(w, x)), math.max(-h, math.min(h, y))
+    entry.save(round(x), round(y))
+    reattach(entry)
+    follow(entry.key, { [entry.key] = true })
+    for _, other in ipairs(entries) do
+        if other ~= entry and other.handle and other.handle:IsShown() then place(other) end
+    end
+    place(entry)
+    guides(lineX, lineY)
+    readout()
+end
+
+local function nudge(dx, dy)
+    if not (selected and selected.handle and selected.handle:IsShown()) then return false end
+    local x, y = box(selected)
+    move(selected, x + dx, y + dy, false)
+    return true
+end
+
+local function stopDrag(handle)
+    handle:SetScript("OnUpdate", nil)
+    guides()
+end
+
+local function cursor()
+    local scale = UIParent:GetEffectiveScale()
+    local x, y = GetCursorPosition()
+    local ux, uy = UIParent:GetCenter()
+    return x / scale - ux, y / scale - uy
+end
+
+local function makeHandle(entry)
+    if entry.handle then return end
+    -- a child of UIParent over the block: a hidden block (no target) still has something to drag
+    local h = CreateFrame("Button", nil, UIParent)
+    h:SetFrameStrata("DIALOG")
+    h:EnableMouse(true)
+    h:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    h:RegisterForDrag("LeftButton")
+    h.shade = h:CreateTexture(nil, "BACKGROUND")
+    h.shade:SetAllPoints()
+    h.edges = edges(h)
+    h.text = label(h, 11)
+    h.text:SetPoint("CENTER")
+    h.text:SetText(entry.label)
+    h:SetScript("OnMouseDown", function(_, button)
+        if button ~= "RightButton" then select_(entry) end
+    end)
+    h:SetScript("OnClick", function(_, button)
+        if button == "RightButton" and entry.settings then
+            E.Close()
+            entry.settings()
+        end
+    end)
+    h:SetScript("OnDragStart", function()
+        if inCombat() or pick or selected ~= entry then return end
+        local x, y = box(entry)
+        local mx, my = cursor()
+        local dx, dy = x - mx, y - my
+        h:SetScript("OnUpdate", function()
+            if inCombat() then return stopDrag(h) end
+            local cx, cy = cursor()
+            move(entry, cx + dx, cy + dy, option("snap") and not IsShiftKeyDown())
+        end)
+    end)
+    h:SetScript("OnDragStop", stopDrag)
+    h:SetScript("OnHide", stopDrag)
+    entry.handle = h
+end
+
+---------------------------------------------------------------------------
+-- Our own screen: the dark sheet, the grid and the bar with the buttons
+---------------------------------------------------------------------------
+local function groups()
+    local out, seen = {}, {}
+    for _, entry in ipairs(entries) do
+        if not seen[entry.group] then
+            seen[entry.group] = true
+            out[#out + 1] = entry.group
+        end
+    end
+    return out
+end
+
+local function paintButtons()
+    ui.grid.text:SetText(option("grid") and "Grid: on" or "Grid: off")
+    ui.snap.text:SetText(option("snap") and "Snap: on" or "Snap: off")
+    ui.filter.text:SetText("Show: " .. (filter or "all"))
+    local pad = MonraGamepad and MonraGamepad.IsGamepadStyle() or false
+    local mark = MonraGamepad and MonraGamepad.MarkButton
+    if mark then
+        local at = { point = "LEFT", x = 14, y = 0, size = 24 }
+        mark(ui.save, pad and "PAD1" or nil, at)
+        mark(ui.cancel, pad and "PAD2" or nil, at)
+        mark(ui.reset, pad and "PAD3" or nil, at)
+        mark(ui.filter, pad and "PAD4" or nil, at)
+        mark(ui.grid, pad and "PADLTRIGGER" or nil, at)
+    end
+    if pad then
+        local g = MonraGamepad.ButtonGlyph
+        ui.hint:SetText(("%s %s choose a block    D-pad or left stick move it    hold %s for bigger steps"):format(
+            (g("PADLSHOULDER", 18)), (g("PADRSHOULDER", 18)), (g("PADRTRIGGER", 18))))
+    else
+        ui.hint:SetText("Drag a block (hold Shift: no snapping). Arrows nudge, Shift for 10. Right click: settings. Esc saves.")
+    end
+    for _, line in ipairs(ui.lines) do line:SetShown(option("grid") and line:GetNumPoints() > 0) end
+end
+
+local function drawGrid()
+    local w, h = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
+    local used = 0
+    local function line(vertical, offset)
+        used = used + 1
+        local t = ui.lines[used] or ui.sheet:CreateTexture(nil, "BORDER")
+        ui.lines[used] = t
+        fill(t, offset == 0 and "accent" or "border", offset == 0 and 0.6 or 0.25)
+        t:ClearAllPoints()
+        t:SetSize(vertical and 1 or w * 2, vertical and h * 2 or 1)
+        t:SetPoint("CENTER", ui.sheet, "CENTER", vertical and offset or 0, vertical and 0 or offset)
+    end
+    line(true, 0)
+    line(false, 0)
+    for n = GRID, w, GRID do line(true, n) line(true, -n) end
+    for n = GRID, h, GRID do line(false, n) line(false, -n) end
+    for i = #ui.lines, used + 1, -1 do
+        ui.lines[i]:Hide()
+        ui.lines[i]:ClearAllPoints()
+    end
+end
+
+local function button(parent, text, width, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(width, 28)
+    b.back = rect(b, "BACKGROUND", "panel")
+    b.back:SetAllPoints()
+    for _, edge in ipairs(edges(b)) do fill(edge, "border", 1) end
+    b.text = label(b, 12)
+    b.text:SetPoint("CENTER", 6, 0)
+    b.text:SetText(text)
+    b:SetScript("OnEnter", function() fill(b.back, "panelHi") end)
+    b:SetScript("OnLeave", function() fill(b.back, "panel") end)
+    b:SetScript("OnClick", onClick)
+    return b
+end
+
+local function cycle(step)
+    local list = visible()
+    if pick then
+        for i = #list, 1, -1 do
+            if list[i] == pick.from then table.remove(list, i) end
+        end
+        local at
+        for i, entry in ipairs(list) do
+            if entry == pick.over then at = i end
+        end
+        if #list == 0 then return end
+        pick.over = list[at and (at - 1 + step) % #list + 1 or (step > 0 and 1 or #list)]
+        return redraw()
+    end
+    if #list == 0 then return end
+    local at
+    for i, entry in ipairs(list) do
+        if entry == selected then at = i end
+    end
+    at = at and (at - 1 + step) % #list + 1 or (step > 0 and 1 or #list)
+    select_(list[at])
+end
+
+local function resetSelected()
+    if not selected or inCombat() then return end
+    pick = nil
+    E.Detach(selected.key)
+    selected.save(nil)
+    follow(selected.key, { [selected.key] = true })
+    redraw()
+end
+
+local function nextFilter()
+    local list = groups()
+    local at = 0
+    for i, group in ipairs(list) do
+        if group == filter then at = i end
+    end
+    filter = list[at + 1]
+    pick = nil
+    ui.drop()
+    if selected and not available(selected) then selected = nil end
+    paintButtons()
+    redraw()
+end
+
+local function enable(b, yes)
+    b.off = not yes
+    b:SetAlpha(yes and 1 or 0.4)
+end
+
+paintActions = function()
+    if not (ui and ui.attach) then return end
+    ui.attach.text:SetText(pick and pick.what == "attach" and "Cancel attach"
+        or selected and anchors()[selected.key] and "Detach" or "Attach to...")
+    enable(ui.attach, selected ~= nil and not selected.noAttach)
+    enable(ui.width, selected ~= nil and selected.width ~= nil)
+    enable(ui.height, selected ~= nil and selected.height ~= nil)
+    local sizable = resizable(selected)
+    if not sizable then resizing = false end
+    ui.shorter:SetShown(sizable)
+    ui.longer:SetShown(sizable)
+    local pad = MonraGamepad and MonraGamepad.IsGamepadStyle() or false
+    if MonraGamepad and MonraGamepad.MarkButton then
+        local at = { point = "LEFT", x = 14, y = 0, size = 24 }
+        MonraGamepad.MarkButton(ui.attach, pad and "PADFORWARD" or nil, at)
+        MonraGamepad.MarkButton(ui.width, pad and "PADLSTICK" or nil, at)
+        MonraGamepad.MarkButton(ui.height, pad and "PADRSTICK" or nil, at)
+        -- one button turns the D-pad's left and right into shorter and longer
+        MonraGamepad.MarkButton(ui.shorter, pad and "PADBACK" or nil, at)
+        ui.shorter.text:SetText(resizing and "< Short" or "Shorter")
+        ui.longer.text:SetText(resizing and "Long >" or "Longer")
+    end
+end
+
+-- one step narrower (-1) or wider (1), for blocks whose width has a step
+local function resize(dir)
+    if not resizable(selected) or inCombat() then return end
+    local width = selected.width
+    width.set(width.get() + dir * width.step)
+    redraw()
+end
+
+local function toggle(name)
+    db()[name] = not option(name)
+    paintButtons()
+end
+
+local STEPS = { UP = { 0, 1 }, DOWN = { 0, -1 }, LEFT = { -1, 0 }, RIGHT = { 1, 0 },
+    PADDUP = { 0, 1 }, PADDDOWN = { 0, -1 }, PADDLEFT = { -1, 0 }, PADDRIGHT = { 1, 0 } }
+local REPEAT_AFTER, REPEAT_EVERY = 0.35, 0.04
+local STICK_SPEED, DEAD = 500, 0.2 -- UI units a second at full tilt
+
+local bigStep, held, wait, stickX, stickY = false, nil, 0, 0, 0
+local driftX, driftY = 0, 0
+
+local function stopHeld()
+    held, stickX, stickY, bigStep = nil, 0, 0, false
+    driftX, driftY = 0, 0
+end
+
+local function step(name, big)
+    local d = STEPS[name]
+    local n = big and 10 or 1
+    return nudge(d[1] * n, d[2] * n)
+end
+
+-- true: the press was ours
+local function padButton(name)
+    if name == "PADBACK" and resizable(selected) and not pick then
+        resizing = not resizing
+        paintActions()
+    elseif resizing and (name == "PADDLEFT" or name == "PADDRIGHT") and not pick then
+        resize(name == "PADDLEFT" and -1 or 1)
+    elseif STEPS[name] then
+        if pick then cycle((name == "PADDUP" or name == "PADDLEFT") and -1 or 1) return true end
+        if not step(name, bigStep) then return false end
+        held, wait = name, REPEAT_AFTER
+    elseif name == "PADLSHOULDER" then cycle(-1)
+    elseif name == "PADRSHOULDER" then cycle(1)
+    elseif name == "PADRTRIGGER" then bigStep = true
+    elseif name == "PADFORWARD" then startPick("attach")
+    elseif name == "PADLSTICK" then startPick("width")
+    elseif name == "PADRSTICK" then startPick("height")
+    elseif name == "PAD1" then
+        if pick then applyPick(pick.over) else E.Close() end
+    elseif name == "PAD2" then
+        if pick then startPick() else E.Cancel() end
+    elseif name == "PAD3" then resetSelected()
+    elseif name == "PAD4" then nextFilter()
+    elseif name == "PADLTRIGGER" then toggle("grid")
+    else return false end
+    return true
+end
+
+local function keyboard(name)
+    if name == "ESCAPE" then
+        if pick then startPick() else E.Close() end
+    elseif name == "ENTER" and pick then applyPick(pick.over)
+    elseif STEPS[name] then
+        if not step(name, IsShiftKeyDown()) then return false end
+    elseif (name == "MINUS" or name == "EQUALS") and resizable(selected) then resize(name == "MINUS" and -1 or 1)
+    elseif name == "TAB" then cycle(IsShiftKeyDown() and -1 or 1)
+    else return false end
+    return true
+end
+
+local function propagate(frame, yes)
+    if frame.SetPropagateKeyboardInput and not inCombat() then frame:SetPropagateKeyboardInput(yes) end
+end
+
+local function onUpdate(_, elapsed)
+    if held then
+        wait = wait - elapsed
+        if wait <= 0 then
+            wait = REPEAT_EVERY
+            step(held, bigStep)
+        end
+    end
+    if (stickX ~= 0 or stickY ~= 0) and not pick then
+        -- whole units are saved: what is left over waits for the next frame
+        driftX, driftY = driftX + stickX * STICK_SPEED * elapsed, driftY + stickY * STICK_SPEED * elapsed
+        local dx, dy = round(driftX), round(driftY)
+        if dx ~= 0 or dy ~= 0 then
+            driftX, driftY = driftX - dx, driftY - dy
+            nudge(dx, dy)
+        end
+    end
+end
+
+local function listen()
+    local pad = MonraGamepad and MonraGamepad.IsGamepadStyle() or false
+    ui.bar:EnableKeyboard(true)
+    if ui.bar.EnableGamePadButton then ui.bar:EnableGamePadButton(pad) end
+    if ui.bar.EnableGamePadStick then ui.bar:EnableGamePadStick(pad) end
+end
+
+local function build()
+    if ui then return end
+    ui = { lines = {}, drop = function() held, driftX, driftY = nil, 0, 0 end }
+
+    local sheet = CreateFrame("Frame", "MonraEditModeSheet", UIParent)
+    ui.sheet = sheet
+    sheet:SetAllPoints(UIParent)
+    sheet:SetFrameStrata("HIGH")
+    sheet:EnableMouse(true) -- nothing of the game under the sheet is clicked by accident
+    sheet:Hide()
+    local shade = sheet:CreateTexture(nil, "BACKGROUND")
+    shade:SetAllPoints()
+    shade:SetColorTexture(0, 0, 0, 0.55)
+    sheet:SetScript("OnMouseDown", function() select_(nil) end)
+
+    local function guide(vertical)
+        local holder = CreateFrame("Frame", nil, UIParent)
+        holder:SetFrameStrata("FULLSCREEN")
+        holder:SetSize(1, 1)
+        local t = holder:CreateTexture(nil, "OVERLAY")
+        t:SetTexture(WHITE)
+        t:SetVertexColor(0.2, 0.9, 1, 0.9)
+        t:SetPoint("CENTER")
+        t:SetSize(vertical and 1 or 4000, vertical and 4000 or 1)
+        holder:Hide()
+        return holder
+    end
+    ui.vertical, ui.horizontal = guide(true), guide(false)
+
+    local bar = CreateFrame("Frame", "MonraEditModeBar", sheet)
+    ui.bar = bar
+    bar:SetFrameStrata("TOOLTIP") -- above what a block shows as its preview, and first to hear the pad and keys
+    bar:SetSize(780, 154)
+    bar:SetPoint("TOP", UIParent, "TOP", 0, -12)
+    bar:EnableMouse(true)
+    bar:SetMovable(true)
+    bar:SetClampedToScreen(true)
+    bar:RegisterForDrag("LeftButton")
+    bar:SetScript("OnDragStart", bar.StartMoving)
+    bar:SetScript("OnDragStop", bar.StopMovingOrSizing)
+    rect(bar, "BACKGROUND", "bg"):SetAllPoints()
+    for _, edge in ipairs(edges(bar)) do fill(edge, "trim", 1) end
+    local title = label(bar, 16, "heading")
+    title:SetPoint("TOP", 0, -10)
+    title:SetText("Monra Edit Mode")
+    ui.where = label(bar, 12)
+    ui.where:SetPoint("TOP", 0, -34)
+
+    ui.filter = button(bar, "Show: all", 190, nextFilter)
+    ui.grid = button(bar, "Grid", 90, function() toggle("grid") end)
+    ui.snap = button(bar, "Snap", 90, function() toggle("snap") end)
+    ui.reset = button(bar, "Reset block", 130, resetSelected)
+    ui.cancel = button(bar, "Cancel", 100, function() E.Cancel() end)
+    ui.save = button(bar, "Save", 100, function() E.Close() end)
+    ui.filter:SetPoint("TOPLEFT", 20, -56)
+    local previous = ui.filter
+    for _, b in ipairs({ ui.grid, ui.snap, ui.reset, ui.cancel, ui.save }) do
+        b:SetPoint("LEFT", previous, "RIGHT", 8, 0)
+        previous = b
+    end
+    ui.attach = button(bar, "Attach to...", 180, function(self) if not self.off then startPick("attach") end end)
+    ui.width = button(bar, "Same width as...", 180, function(self) if not self.off then startPick("width") end end)
+    ui.height = button(bar, "Same height as...", 180, function(self) if not self.off then startPick("height") end end)
+    ui.width:SetPoint("TOP", 0, -92)
+    ui.attach:SetPoint("RIGHT", ui.width, "LEFT", -8, 0)
+    ui.height:SetPoint("LEFT", ui.width, "RIGHT", 8, 0)
+    ui.shorter = button(bar, "Shorter", 100, function() resize(-1) end)
+    ui.longer = button(bar, "Longer", 100, function() resize(1) end)
+    ui.shorter:SetPoint("RIGHT", ui.attach, "LEFT", -6, 0)
+    ui.longer:SetPoint("LEFT", ui.height, "RIGHT", 6, 0)
+    ui.shorter:Hide()
+    ui.longer:Hide()
+    ui.hint = label(bar, 11, "dim")
+    ui.hint:SetPoint("BOTTOM", 0, 10)
+
+    bar:SetScript("OnKeyDown", function(self, name) propagate(self, not keyboard(name)) end)
+    bar:SetScript("OnGamePadButtonDown", function(self, name) propagate(self, not padButton(name)) end)
+    bar:SetScript("OnGamePadButtonUp", function(self, name)
+        if name == held then held = nil end
+        if name == "PADRTRIGGER" then bigStep = false end
+        propagate(self, true)
+    end)
+    bar:SetScript("OnGamePadStick", function(self, stick, x, y)
+        -- kept even with nothing to move, so letting go of the stick is heard
+        if stick == "Left" then
+            stickX, stickY = math.abs(x) > DEAD and x or 0, math.abs(y) > DEAD and y or 0
+        end
+        local ours = stick == "Left" and selected ~= nil
+        propagate(self, not ours)
+    end)
+    bar:SetScript("OnUpdate", onUpdate)
+    bar:SetScript("OnHide", stopHeld)
+    if MonraGamepad and MonraGamepad.OnStyleChanged then
+        MonraGamepad.OnStyleChanged(function()
+            if mode ~= "own" or inCombat() then return end
+            stopHeld()
+            listen()
+            paintButtons()
+            paintActions()
+        end)
+    end
+end
+
+---------------------------------------------------------------------------
+-- Opening and closing
+---------------------------------------------------------------------------
+local function tell(open)
+    for _, fn in ipairs(listeners) do
+        local ok, err = pcall(fn, open)
+        if not ok and geterrorhandler then geterrorhandler()(err) end
+    end
+end
+
+local function take(entry)
+    local was = {
+        width = entry.width and entry.width.get(), height = entry.height and entry.height.get(),
+    }
+    if entry.snapshot then was.own = entry.snapshot() else was.x, was.y = entry.load() end
+    snapshot[entry] = was
+end
+
+local function takeSnapshot()
+    snapshot, anchorSnapshot = {}, {}
+    for _, entry in ipairs(entries) do take(entry) end
+    for key, a in pairs(anchors()) do
+        anchorSnapshot[key] = { to = a.to, side = a.side, gap = a.gap, along = a.along, saved = a.saved }
+    end
+end
+
+local function preview(entry, on)
+    if not entry.preview then return end
+    local ok, err = pcall(entry.preview, on)
+    if not ok and geterrorhandler then geterrorhandler()(err) end
+end
+
+local function enter(how)
+    if #entries == 0 then return say("nothing to move yet.") end
+    build()
+    local was = mode
+    mode = how
+    selected, filter, pick = nil, nil, nil
+    takeSnapshot()
+    for _, entry in ipairs(entries) do
+        makeHandle(entry)
+        if not was then preview(entry, true) end
+    end
+    if how == "own" then
+        drawGrid()
+        paintButtons()
+        ui.sheet:Show()
+        listen()
+    else
+        ui.sheet:Hide()
+    end
+    redraw()
+    if not was then tell(true) end
+end
+
+local function leave()
+    mode, selected, pick = nil, nil, nil
+    for _, entry in ipairs(entries) do preview(entry, false) end
+    ui.sheet:Hide()
+    guides()
+    redraw()
+    tell(false)
+end
+
+function E.Open()
+    if mode == "own" then return end
+    if inCombat() then return say("edit mode is not available in combat.") end
+    enter("own")
+end
+
+-- the game's editor still open behind: its handles come back
+local function backToGame()
+    local manager = EditModeManagerFrame
+    if not mode and manager and manager.IsShown and manager:IsShown() and not inCombat() and #entries > 0 then
+        enter("game")
+    end
+end
+
+function E.Close()
+    if not mode then return end
+    leave()
+    backToGame()
+end
+
+-- everything back where it was when the screen was opened
+function E.Cancel()
+    if not mode then return end
+    if not inCombat() then
+        E.restoring = true
+        for entry, was in pairs(snapshot) do
+            for _, side in ipairs({ "width", "height" }) do
+                if was[side] and entry[side].get() ~= was[side] then entry[side].set(was[side]) end
+            end
+        end
+        for entry, was in pairs(snapshot) do
+            if entry.restore then
+                if words(entry.snapshot()) ~= words(was.own) then entry.restore(was.own) end
+            else
+                local x, y = entry.load()
+                if x ~= was.x or y ~= was.y then entry.save(was.x, was.y) end
+            end
+        end
+        local now = anchors()
+        for key in pairs(now) do now[key] = nil end
+        for key, a in pairs(anchorSnapshot) do now[key] = a end
+        E.restoring = nil
+    end
+    leave()
+    backToGame()
+end
+
+function E.Toggle()
+    if mode == "own" then E.Close() else E.Open() end
+end
+
+-- whether our own screen is up
+function E.IsOpen()
+    return mode == "own"
+end
+
+-- after a block was built, resized or switched on or off
+function E.Refresh()
+    if not mode then return end
+    for _, entry in ipairs(entries) do
+        makeHandle(entry)
+        if not snapshot[entry] then
+            take(entry)
+            preview(entry, true)
+        end
+    end
+    redraw()
+end
+
+function E.Register(spec)
+    assert(spec and spec.key and spec.frame and spec.load and spec.save, "MonraEditMode.Register: key, frame, load, save")
+    spec.group = spec.group or "Monra"
+    spec.label = spec.label or spec.key
+    local old = byKey[spec.key]
+    if old then
+        if old.handle then old.handle:Hide() end
+        for i, entry in ipairs(entries) do
+            if entry == old then entries[i] = spec end
+        end
+    else
+        entries[#entries + 1] = spec
+    end
+    byKey[spec.key] = spec
+    watchSize(spec)
+    E.Refresh()
+    return spec
+end
+
+local function copy(value)
+    if type(value) ~= "table" then return value end
+    local out = {}
+    for k, v in pairs(value) do out[k] = v end
+    return out
+end
+
+function E.RegisterPoint(spec)
+    assert(spec and spec.frame and spec.get and spec.put and spec.set and spec.place,
+        "MonraEditMode.RegisterPoint: frame, get, put, set, place")
+    local frame, anchor = spec.frame, spec.anchor or "CENTER"
+    local fx = anchor:find("LEFT") and -1 or anchor:find("RIGHT") and 1 or 0
+    local fy = anchor:find("BOTTOM") and -1 or anchor:find("TOP") and 1 or 0
+    spec.load = function() end -- (Cancel goes through snapshot / restore)
+    spec.save = function(x, y)
+        if x then
+            local k = frame:GetScale() or 1
+            local w, h = (frame:GetWidth() or 0) * k, (frame:GetHeight() or 0) * k
+            spec.set(anchor, (x + fx * (w - UIParent:GetWidth()) / 2) / k,
+                (y + fy * (h - UIParent:GetHeight()) / 2) / k)
+        else
+            spec.put(nil)
+        end
+        spec.place()
+    end
+    spec.snapshot = function() return copy(spec.get()) end
+    spec.restore = function(was)
+        spec.put(copy(was))
+        spec.place()
+    end
+    return E.Register(spec)
+end
+
+function E.OnToggle(fn)
+    listeners[#listeners + 1] = fn
+end
+
+---------------------------------------------------------------------------
+-- The game: a fight closes the edit mode; its own Edit Mode shows our blocks too
+---------------------------------------------------------------------------
+-- Only the game's window being shown and hidden is watched; nothing of it is called or changed, so nothing of it is
+-- tainted.
+local function hookGame()
+    local manager = EditModeManagerFrame
+    if E.hooked or not (manager and manager.HookScript) then return end
+    E.hooked = true
+    manager:HookScript("OnShow", function()
+        if not inCombat() and #entries > 0 then enter("game") end
+    end)
+    manager:HookScript("OnHide", function()
+        if mode == "game" then leave() end
+    end)
+end
+
+local events = E.events or CreateFrame("Frame")
+E.events = events
+events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("PLAYER_REGEN_DISABLED")
+events:RegisterEvent("PLAYER_REGEN_ENABLED")
+events:RegisterEvent("UI_SCALE_CHANGED")
+events:RegisterEvent("DISPLAY_SIZE_CHANGED")
+events:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_LOGIN" then
+        hookGame()
+        -- a little later: every addon has registered and placed its blocks
+        C_Timer.After(1, function()
+            if inCombat() then E.unfollowed = true else followAll() end
+        end)
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        if E.unfollowed then
+            E.unfollowed = nil
+            followAll()
+        end
+        backToGame()
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        if mode then leave() end
+    else
+        if MonraScale and MonraScale.OnChanged and not E.scaleWatched then
+            E.scaleWatched = true
+            MonraScale.OnChanged(function() C_Timer.After(0.25, followAll) end)
+        end
+        -- a frame later: the addons put their blocks back first
+        C_Timer.After(0.25, function()
+            if not inCombat() then followAll() end
+            if not mode then return end
+            if mode == "own" then drawGrid() paintButtons() end
+            redraw()
+        end)
+    end
+end)

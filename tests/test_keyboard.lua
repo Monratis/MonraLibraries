@@ -1,0 +1,173 @@
+-- Run from the repository root: lua tests/test_keyboard.lua
+local failed = 0
+local function check(name, got, want)
+    if got ~= want then
+        failed = failed + 1
+        print(("FAIL %s: got %s, want %s"):format(name, tostring(got), tostring(want)))
+    end
+end
+
+-- a widget that accepts anything and remembers what matters here
+local function widget(kind, name)
+    local w = { shown = true, scripts = {}, name = name, hooks = {} }
+    -- (only methods, which start with a capital: a data field not set stays nil)
+    local quiet = { __index = function(_, key)
+        if tostring(key):match("^%u") then return function() return widget() end end
+    end }
+    function w.Show(self) self.shown = true end
+    function w.Hide(self)
+        local was = self.shown
+        self.shown = false
+        if was and self.scripts.OnHide then self.scripts.OnHide(self) end
+    end
+    function w.IsShown(self) return self.shown end
+    function w.GetName(self) return self.name end
+    function w.GetFrameLevel() return 1 end
+    function w.SetScript(self, script, fn) self.scripts[script] = fn end
+    function w.HookScript(self, script, fn) self.hooks[script] = fn end
+    function w.SetText(self, value) self.value_ = value end
+    setmetatable(w, quiet)
+    if name then _G[name] = w end
+    return w
+end
+
+local bindings, combat, pad, sent, events = {}, false, true, {}, nil
+GetLocale = function() return "enUS" end
+UIParent = widget()
+CreateFrame = function(kind, name)
+    local w = widget(kind, name)
+    w.RegisterEvent = function(self, event) if event == "CHAT_MSG_WHISPER" then events = self end end
+    return w
+end
+InCombatLockdown = function() return combat end
+SetOverrideBindingClick = function(_, _, key, button) bindings[key] = "CLICK " .. button .. ":LeftButton" end
+ClearOverrideBindings = function() bindings = {} end
+GetBindingAction = function(key) return bindings[key] or "" end
+IsInGroup = function() return true end
+IsInRaid = function() return false end
+IsInGuild = function() return true end
+UnitIsPlayer = function() return false end
+GetChannelList = function() return 1, "General", false, 2, "Trade", true end
+GetChannelName = function(id) return id, "General" end
+C_ChatInfo = { SendChatMessage = function(msg, kind, _, target) sent[#sent + 1] = { msg, kind, target } end }
+C_Timer = { After = function(_, fn) fn() end }
+NUM_CHAT_WINDOWS = 1
+local box = widget()
+box.GetChatType = function() return "PARTY" end
+box.HasFocus = function() return true end
+ChatFrame1EditBox = box
+print = print
+MonraTheme = { STYLE = setmetatable({}, { __index = function() return { 1, 1, 1, 1 } end }),
+    Fill = function() end, Text = function() end }
+MonraGamepad = { IsGamepadStyle = function() return pad end, MarkButton = function() end }
+
+dofile("Libs/MonraKeyboard.lua")
+local K = MonraKeyboard
+events.scripts.OnEvent(events, "PLAYER_LOGIN")
+
+box.hooks.OnEditFocusGained(box)
+check("opens with the chat box", K.IsOpen(), true)
+check("takes the box's channel", K.Channel().type, "PARTY")
+check("A is bound", bindings.PAD1, "CLICK MonraKeyboardPadtype:LeftButton")
+check("B is bound", bindings.PAD2, "CLICK MonraKeyboardPadclose:LeftButton")
+
+-- the highlight starts on q
+K.Press("type")
+K.Press("shift")
+K.Move("RIGHT")
+K.Press("type")
+K.Press("space")
+K.Move("LEFT")
+K.Move("DOWN")
+K.Move("DOWN")
+K.Move("DOWN") -- the Polish row
+K.Press("shift")
+K.Press("type")
+check("typed, one capital each shift", K.Text(), "qW Ą")
+K.Press("back")
+check("delete takes a whole Polish letter", K.Text(), "qW ")
+
+K.Move("DOWN")
+check("down reaches the bottom row", K.Focused().id, "shift")
+K.Move("UP")
+K.Move("UP")
+
+K.Press("send")
+check("sent once", #sent, 1)
+check("sent trimmed", sent[1] and sent[1][1], "qW")
+check("sent to party", sent[1] and sent[1][2], "PARTY")
+check("closes after sending", K.IsOpen(), false)
+check("lets the pad go", next(bindings), nil)
+
+events.scripts.OnEvent(events, "CHAT_MSG_WHISPER", "hi", "Jaina-Realm")
+K.Open()
+local names = {}
+for _, entry in ipairs(K.Channels()) do names[#names + 1] = entry.label end
+check("channels", table.concat(names, ", "), "Say, Party, Guild, Whisper: Jaina-Realm, Yell, Emote, 1. General")
+K.Press("next")
+K.Press("next")
+check("shoulders walk the channels", K.Channel().label, "Whisper: Jaina-Realm")
+K.Press("type")
+K.Press("send")
+check("whisper target", sent[2] and sent[2][3], "Jaina-Realm")
+
+K.Open()
+K.Press("type")
+events.scripts.OnEvent(events, "PLAYER_REGEN_DISABLED")
+check("a fight closes it", K.IsOpen(), false)
+check("and frees the pad", next(bindings), nil)
+combat = true
+check("no pad open in a fight", K.Open(), false)
+combat = false
+K.Open()
+check("the draft stays", K.Text() ~= "", true)
+
+K.Press("close")
+K.SetAuto(false)
+box.hooks.OnEditFocusGained(box)
+check("auto off", K.IsOpen(), false)
+K.SetAuto(true)
+pad = false
+box.hooks.OnEditFocusGained(box)
+check("not with keyboard and mouse", K.IsOpen(), false)
+
+-- the letters follow the client's language, unless the player picks one
+pad = true
+local function type_(keys) for _, key in ipairs(keys) do K.Press(key) end end
+local function keyAt(language)
+    K.SetLanguage(language)
+    K.Close()
+    K.Open()
+    return K.Focused() and K.Focused().value
+end
+GetLocale = function() return "deDE" end
+check("as the game: German", K.Language(), "de")
+GetLocale = function() return "enGB" end
+check("an English client keeps Polish letters", K.Language(), "pl")
+GetLocale = function() return "koKR" end
+check("Korean gets English letters", K.Language(), "en")
+for _, language in ipairs(K.LANGUAGES) do
+    K.SetLanguage(language[1])
+    K.Close()
+    K.Open()
+    for _ = 1, 7 do
+        K.Press("DOWN")
+        K.Press("LEFT")
+        check(language[1] .. " has a key under the highlight", K.Focused() ~= nil, true)
+    end
+end
+K.SetLanguage("ru")
+while K.Text() ~= "" do K.Press("back") end
+K.Close()
+K.Open()
+while K.Focused().value ~= "й" do
+    if K.Focused().id or K.Focused().value:match("%d") then K.Press("DOWN") else K.Press("LEFT") end
+end
+type_({ "shift", "type", "type" })
+check("Cyrillic, with its capital", K.Text(), "Йй")
+type_({ "symbols" })
+check("Russian has a Latin page", K.Focused().value, "q")
+K.SetLanguage("auto")
+
+if failed > 0 then os.exit(1) end
+print("OK test_keyboard.lua")

@@ -1,0 +1,664 @@
+-- MonraKeyboard: an on-screen chat keyboard for the controller (and the mouse).
+--
+-- It opens with the game's chat box under the Gamepad UI (Start menu -> Chat), from Monra Addons -> All addons ->
+-- "Open keyboard", or from a key binding. The line typed is its own: the game's chat box is only watched, never
+-- written to or closed, and nothing of the game's controller cursor is touched (either would taint its bindings).
+-- The line goes out with SendChatMessage from the player's own press.
+-- While it is up the pad's buttons are override bindings of ours. Bindings cannot change in combat, so it closes
+-- when a fight starts (the draft stays) and the pad cannot open it until the fight ends.
+--
+--   MonraKeyboard.Open(channel)  channel: nil (the last one used) or { type, target }
+--   MonraKeyboard.Close(), Toggle(), IsOpen(), Press(key), Move(direction), Send()
+
+local K = {}
+MonraKeyboard = K
+
+local KEY_W, KEY_H, GAP, PAD = 46, 38, 4, 12
+local COLS = 10 -- of the usual row, which sets the window's width; a row with more has narrower keys
+local MOST = 12
+local LIMIT = 255 -- the game's longest message, in bytes
+local REPEAT_AFTER, REPEAT_EVERY = 0.4, 0.09
+
+local function split(line)
+    local keys = {}
+    for key in line:gmatch("%S+") do keys[#keys + 1] = key end
+    return keys
+end
+
+local function page(...)
+    local out = {}
+    for i = 1, select("#", ...) do out[i] = split((select(i, ...))) end
+    return out
+end
+
+local DIGITS = "1 2 3 4 5 6 7 8 9 0"
+local QWERTY = { "q w e r t y u i o p", "a s d f g h j k l ?", "z x c v b n m , . !" }
+local function qwerty(extra) return page(DIGITS, QWERTY[1], QWERTY[2], QWERTY[3], extra) end
+
+-- The letters of each language; five rows each.
+local LAYOUTS = {
+    en = qwerty([[' " - : ; ( ) / + =]]),
+    pl = qwerty("ą ć ę ł ń ó ś ź ż '"),
+    de = page(DIGITS, "q w e r t z u i o p", "a s d f g h j k l ?", "y x c v b n m , . !", "ä ö ü ß é ' - : ( )"),
+    fr = page(DIGITS, "a z e r t y u i o p", "q s d f g h j k l m", "w x c v b n ' , . ?", "é è ê à â ç ù û î ô"),
+    es = page(DIGITS, "q w e r t y u i o p", "a s d f g h j k l ñ", "z x c v b n m , . ?", "á é í ó ú ü ¿ ¡ ! '"),
+    it = qwerty("à è é ì ò ù ' - : ;"),
+    pt = qwerty("á â ã à ç é ê í ó ô õ ú"),
+    ru = page(DIGITS, "й ц у к е н г ш щ з х ъ", "ф ы в а п р о л д ж э ?", "я ч с м и т ь б ю , . !", "ё - : ; ( ) \" ' + ="),
+}
+local SYMBOLS = page(DIGITS, "+ - * / = % _ ~ ^ |", "( ) [ ] { } < > @ #", [[: ; " $ & \ , . ! ?]], [[' - € £ ° § « » … •]])
+
+K.LANGUAGES = {
+    { "auto", "As the game" }, { "en", "English" }, { "pl", "Polski" }, { "de", "Deutsch" }, { "fr", "Français" },
+    { "es", "Español" }, { "it", "Italiano" }, { "pt", "Português" }, { "ru", "Русский" },
+}
+-- The game has no Polish client: Polish players run an English one, so that is what "As the game" gives there.
+local LOCALES = { enUS = "pl", enGB = "pl", deDE = "de", frFR = "fr", esES = "es", esMX = "es", itIT = "it",
+    ptBR = "pt", ptPT = "pt", ruRU = "ru" }
+
+function K.LanguageChoice()
+    local saved = MonraLibrariesDB and MonraLibrariesDB.keyboardLanguage
+    return LAYOUTS[saved] and saved or "auto"
+end
+
+-- the layout in use (Korean and Chinese are composed, which buttons cannot do: English letters there)
+function K.Language()
+    local choice = K.LanguageChoice()
+    if choice ~= "auto" then return choice end
+    return LOCALES[GetLocale and GetLocale() or ""] or "en"
+end
+
+local function upper(key)
+    local a, b = key:byte(1, 2)
+    if not b then return key:upper() end
+    -- Latin-1 (à .. þ), the Cyrillic alphabet and ё, and the Polish letters Latin-1 does not have
+    if a == 195 and b >= 160 and b <= 190 and b ~= 183 then return string.char(a, b - 32) end
+    if a == 208 and b >= 176 then return string.char(a, b - 32) end
+    if a == 209 and b <= 143 then return string.char(208, b + 32) end
+    if a == 209 and b == 145 then return string.char(208, 129) end
+    local polish = { ["ą"] = "Ą", ["ć"] = "Ć", ["ę"] = "Ę", ["ł"] = "Ł", ["ń"] = "Ń", ["ś"] = "Ś", ["ź"] = "Ź",
+        ["ż"] = "Ż" }
+    return polish[key] or key
+end
+
+-- the pages RT walks: Russian also needs Latin letters, for names
+local function pages()
+    local id = K.Language()
+    if id == "ru" then return { LAYOUTS.ru, LAYOUTS.en, SYMBOLS } end
+    return { LAYOUTS[id], SYMBOLS }
+end
+
+-- the game's own chat font: it has the letters of the client's language (its title font has no Polish)
+local function fontFile()
+    local file = ChatFontNormal and ChatFontNormal.GetFont and ChatFontNormal:GetFont()
+    return type(file) == "string" and file or "Fonts\\ARIALN.TTF"
+end
+
+-- the bottom row: id, text, columns taken, the pad button that does it
+local CONTROLS = {
+    { "shift", "Shift", 1.5, "PADLTRIGGER" },
+    { "symbols", "#+=", 1.3, "PADRTRIGGER" },
+    { "space", "Space", 2.4, "PAD4", "KEY_SPACE" },
+    { "back", "Delete", 1.6, "PAD3", "DELETE" },
+    { "send", "Send", 1.8, "PADFORWARD", "SEND_LABEL" },
+    { "close", "Close", 1.4, "PAD2", "CLOSE" },
+}
+-- what the pad's buttons do while the keyboard is up; `held` ones repeat
+local BINDINGS = {
+    { "PADDUP", "UP", true }, { "PADDDOWN", "DOWN", true }, { "PADDLEFT", "LEFT", true },
+    { "PADDRIGHT", "RIGHT", true }, { "PAD1", "type" }, { "PAD2", "close" }, { "PAD3", "back", true },
+    { "PAD4", "space" }, { "PADLTRIGGER", "shift" }, { "PADRTRIGGER", "symbols" }, { "PADLSHOULDER", "previous" },
+    { "PADRSHOULDER", "next" }, { "PADFORWARD", "send" },
+}
+
+local frame, owner, ring
+local rows = {}       -- rows[r] = { button, ... }, the bottom row last
+local clickers = {}   -- action -> the unseen button a binding clicks
+local text, shift, at = "", false, 1 -- at: the page of keys
+local pool = {}       -- pool[r] = the key buttons of a row, shown or not
+local row, col = 2, 1
+local channel         -- { type, target, label }
+local whispers = {}   -- names, the latest first
+local held, wait
+local bound = false
+
+local function say(message)
+    print("|cff66ccffMonra - Libraries:|r " .. message)
+end
+
+local function inCombat()
+    return InCombatLockdown ~= nil and InCombatLockdown() and true or false
+end
+
+local function padStyle()
+    return MonraGamepad ~= nil and MonraGamepad.IsGamepadStyle()
+end
+
+-- (chat values can be secret under restrictions: those are never kept)
+local function plain(value)
+    if issecretvalue and issecretvalue(value) then return nil end
+    return value
+end
+
+---------------------------------------------------------------------------
+-- Where a line can go
+---------------------------------------------------------------------------
+
+-- (the game's own words, in the client's language)
+local NAMES = { SAY = { "CHAT_MSG_SAY", "Say" }, YELL = { "CHAT_MSG_YELL", "Yell" },
+    EMOTE = { "CHAT_MSG_EMOTE", "Emote" }, PARTY = { "CHAT_MSG_PARTY", "Party" }, RAID = { "CHAT_MSG_RAID", "Raid" },
+    INSTANCE_CHAT = { "INSTANCE_CHAT", "Instance" }, GUILD = { "CHAT_MSG_GUILD", "Guild" },
+    OFFICER = { "CHAT_MSG_OFFICER", "Officer" }, WHISPER = { "CHAT_MSG_WHISPER_INFORM", "Whisper" } }
+
+local function word(global, fallback)
+    local value = _G[global]
+    return type(value) == "string" and not value:find("%%") and value or fallback
+end
+
+local function label(type_, target)
+    local name = NAMES[type_] and word(NAMES[type_][1], NAMES[type_][2]) or type_
+    if type_ == "WHISPER" then return word("WHISPER", name) .. ": " .. tostring(target) end
+    if type_ == "CHANNEL" then
+        local channelName = GetChannelName and select(2, GetChannelName(target))
+        return channelName and (target .. ". " .. channelName) or ("Channel " .. tostring(target))
+    end
+    return name
+end
+
+function K.Channels()
+    local out = {}
+    local function add(type_, target)
+        out[#out + 1] = { type = type_, target = target, label = label(type_, target) }
+    end
+    add("SAY")
+    if IsInGroup and IsInGroup() then add("PARTY") end
+    if IsInRaid and IsInRaid() then add("RAID") end
+    if IsInGroup and LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then add("INSTANCE_CHAT") end
+    if IsInGuild and IsInGuild() then add("GUILD") end
+    local seen = {}
+    for _, name in ipairs(whispers) do
+        seen[name] = true
+        add("WHISPER", name)
+    end
+    local target = UnitIsPlayer and UnitIsPlayer("target") and not UnitIsUnit("target", "player")
+        and GetUnitName and plain(GetUnitName("target", true))
+    if target and not seen[target] then add("WHISPER", target) end
+    add("YELL")
+    add("EMOTE")
+    if GetChannelList then
+        local list = { GetChannelList() }
+        for i = 1, #list, 3 do
+            if not list[i + 2] then add("CHANNEL", list[i]) end
+        end
+    end
+    return out
+end
+
+local function same(a, b)
+    return a and b and a.type == b.type and tostring(a.target) == tostring(b.target)
+end
+
+local function remember(name)
+    name = plain(name)
+    if type(name) ~= "string" or name == "" then return end
+    for i = #whispers, 1, -1 do
+        if whispers[i] == name then table.remove(whispers, i) end
+    end
+    table.insert(whispers, 1, name)
+    whispers[6] = nil
+end
+K.Remember = remember
+
+function K.Channel() return channel end
+
+local function choose(wanted)
+    local list = K.Channels()
+    for _, entry in ipairs(list) do
+        if same(entry, wanted) then
+            channel = entry
+            return
+        end
+    end
+    -- a whisper to someone new, or officer chat read off the game's box
+    if wanted and (wanted.type == "OFFICER" or (wanted.type == "WHISPER" and wanted.target)) then
+        channel = { type = wanted.type, target = wanted.target, label = label(wanted.type, wanted.target) }
+        return
+    end
+    channel = list[1]
+end
+
+---------------------------------------------------------------------------
+-- The line
+---------------------------------------------------------------------------
+
+function K.Text() return text end
+
+-- puts the current page on the buttons; a row with fewer or more keys than usual has wider or narrower ones
+local function layout()
+    local all = pages()
+    at = (at - 1) % #all + 1
+    local width = COLS * KEY_W + (COLS - 1) * GAP
+    for r, keys in ipairs(all[at]) do
+        local each = (width - (#keys - 1) * GAP) / #keys
+        rows[r] = {}
+        for c = 1, MOST do
+            local b, key = pool[r][c], keys[c]
+            b:SetShown(key ~= nil)
+            if key then
+                rows[r][c] = b
+                b.value = shift and upper(key) or key
+                b.text:SetText(b.value == "|" and "||" or b.value)
+                b.left, b.width = (c - 1) * (each + GAP), each
+                b:SetSize(each, KEY_H)
+                b:ClearAllPoints()
+                b:SetPoint("TOPLEFT", PAD + b.left, -PAD - 72 - (r - 1) * (KEY_H + GAP))
+            end
+        end
+    end
+    col = math.min(col, #rows[row])
+end
+
+local function refresh()
+    if not frame then return end
+    local shown = text
+    if shown == "" then
+        frame.line:SetText("Type a message...")
+        MonraTheme.Text(frame.line, MonraTheme.STYLE.dim)
+    else
+        frame.line:SetText(shown:gsub("|", "||") .. "_")
+        MonraTheme.Text(frame.line, MonraTheme.STYLE.text)
+    end
+    frame.channel:SetText(channel and channel.label or "")
+    layout()
+    for _, b in ipairs(rows[#rows]) do
+        local on = (b.id == "shift" and shift) or (b.id == "symbols" and at > 1)
+        MonraTheme.Fill(b.bg, on and MonraTheme.STYLE.strong or MonraTheme.STYLE.panel)
+    end
+end
+
+local function add(piece)
+    if #text + #piece > LIMIT then return end
+    text = text .. piece
+end
+
+local function backspace()
+    text = text:gsub("[%z\1-\127\194-\244][\128-\191]*$", "")
+end
+
+function K.Send()
+    local line = text:match("^%s*(.-)%s*$")
+    if line == "" then return K.Close() end
+    if line:sub(1, 1) == "/" then return say("slash commands do not work from this keyboard.") end
+    if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then
+        return say("the game has locked addon chat here. Your line is kept.")
+    end
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    local ok, err = pcall(send, line, channel.type, nil, channel.target)
+    if not ok then return say("could not send: " .. tostring(err)) end
+    if channel.type == "WHISPER" then remember(channel.target) end
+    text, shift = "", false
+    K.Close()
+end
+
+---------------------------------------------------------------------------
+-- The highlight
+---------------------------------------------------------------------------
+
+local function focused() return rows[row] and rows[row][col] end
+
+local function mark(widget, key, opts)
+    if MonraGamepad and MonraGamepad.MarkButton then MonraGamepad.MarkButton(widget, key, opts) end
+end
+
+local markedKey
+local function stand()
+    if markedKey then mark(markedKey, nil) markedKey = nil end
+    local b = focused()
+    if not (b and padStyle()) then
+        ring:Hide()
+        return
+    end
+    ring:ClearAllPoints()
+    ring:SetPoint("TOPLEFT", b, "TOPLEFT", -2, 2)
+    ring:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 2, -2)
+    ring:Show()
+    -- the bottom row already names its own buttons
+    if row < #rows then
+        mark(b, "PAD1", { size = 20, point = "BOTTOMRIGHT", x = -5, y = 6 })
+        markedKey = b
+    end
+end
+
+function K.Focused() return focused() end
+
+local function middle(b) return b.left + b.width / 2 end
+
+function K.Move(direction)
+    if not K.IsOpen() then return end
+    if direction == "LEFT" or direction == "RIGHT" then
+        col = (col - 1 + (direction == "LEFT" and -1 or 1)) % #rows[row] + 1
+    else
+        -- up and down go to the key nearest above or below, the bottom row being wider
+        local x = middle(focused())
+        row = (row - 1 + (direction == "UP" and -1 or 1)) % #rows + 1
+        local best, distance = 1, nil
+        for i, b in ipairs(rows[row]) do
+            local d = math.abs(middle(b) - x)
+            if not distance or d < distance then best, distance = i, d end
+        end
+        col = best
+    end
+    stand()
+end
+
+-- A key or a control: "type" presses the highlighted one.
+function K.Press(action)
+    if action == "type" then
+        local b = focused()
+        if not b then return end
+        if b.id then return K.Press(b.id) end
+        add(b.value)
+        shift = false -- one capital, as on a phone
+    elseif action == "space" then add(" ")
+    elseif action == "back" then backspace()
+    elseif action == "shift" then shift = not shift
+    elseif action == "symbols" then at = at + 1
+    elseif action == "send" then return K.Send()
+    elseif action == "close" then return K.Close()
+    elseif action == "next" or action == "previous" then
+        local list, at = K.Channels(), 1
+        for i, entry in ipairs(list) do
+            if same(entry, channel) then at = i end
+        end
+        channel = list[(at - 1 + (action == "next" and 1 or -1)) % #list + 1]
+    elseif action == "UP" or action == "DOWN" or action == "LEFT" or action == "RIGHT" then
+        return K.Move(action)
+    end
+    refresh()
+end
+
+---------------------------------------------------------------------------
+-- The pad
+---------------------------------------------------------------------------
+
+local function unbind()
+    held = nil
+    if bound and not inCombat() then
+        ClearOverrideBindings(owner)
+        bound = false
+    end
+end
+
+local function bind()
+    if inCombat() or not (SetOverrideBindingClick and ClearOverrideBindings) then return end
+    ClearOverrideBindings(owner)
+    for _, binding in ipairs(BINDINGS) do
+        SetOverrideBindingClick(owner, true, binding[1], clickers[binding[2]]:GetName())
+    end
+    bound = true
+end
+
+-- The game binds its own buttons again when its focus moves, which can land on top of ours.
+local function overridden()
+    if not (bound and GetBindingAction) then return false end
+    local now = GetBindingAction("PAD1", true)
+    return now ~= nil and now ~= "CLICK " .. clickers.type:GetName() .. ":LeftButton"
+end
+
+local function makeClicker(action, repeats)
+    local b = CreateFrame("Button", "MonraKeyboardPad" .. action, UIParent)
+    b:SetSize(1, 1)
+    b:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -20, 20)
+    b:RegisterForClicks("AnyDown", "AnyUp")
+    b:SetScript("OnClick", function(_, _, down)
+        if repeats then
+            held, wait = down and action or nil, REPEAT_AFTER
+            if down then K.Press(action) end
+        elseif not down then
+            -- (on the release: the game then never gets the other half of the press that closed us)
+            K.Press(action)
+        end
+    end)
+    clickers[action] = b
+end
+
+local function marks()
+    local pad = padStyle()
+    for _, b in ipairs(rows[#rows]) do
+        mark(b, pad and b.pad or nil, { size = 22, point = "TOPRIGHT", x = -4, y = 0 })
+    end
+    mark(frame.previous, pad and "PADLSHOULDER" or nil, { size = 26, point = "LEFT", x = 0, y = 0 })
+    mark(frame.next, pad and "PADRSHOULDER" or nil, { size = 26, point = "RIGHT", x = 0, y = 0 })
+end
+
+---------------------------------------------------------------------------
+-- The window
+---------------------------------------------------------------------------
+
+local function button(parent, width, height, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(width, height)
+    b.bg = b:CreateTexture(nil, "BACKGROUND")
+    b.bg:SetAllPoints()
+    MonraTheme.Fill(b.bg, MonraTheme.STYLE.panel)
+    local over = b:CreateTexture(nil, "HIGHLIGHT")
+    over:SetAllPoints()
+    over:SetColorTexture(1, 1, 1, 0.1)
+    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    b.text:SetPoint("CENTER")
+    b.text:SetFont(fontFile(), 20, "")
+    b:SetScript("OnClick", onClick)
+    return b
+end
+
+local function build()
+    local style = MonraTheme.STYLE
+    local width = COLS * KEY_W + (COLS - 1) * GAP
+    frame = CreateFrame("Frame", "MonraKeyboardFrame", UIParent)
+    frame:Hide()
+    frame:SetSize(width + 2 * PAD, 2 * PAD + 32 + 40 + 6 * KEY_H + 5 * GAP + 4)
+    frame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 190)
+    frame:SetFrameStrata("FULLSCREEN_DIALOG")
+    frame:SetClampedToScreen(true)
+    frame:EnableMouse(true)
+    frame:SetMovable(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", frame.StartMoving)
+    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    local bg = frame:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    MonraTheme.Fill(bg, style.bg)
+    for _, edge in ipairs({ { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true },
+        { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+        local line = frame:CreateTexture(nil, "BORDER")
+        MonraTheme.Fill(line, style.trim)
+        line:SetPoint(edge[1])
+        line:SetPoint(edge[2])
+        if edge[3] then line:SetHeight(1) else line:SetWidth(1) end
+    end
+
+    -- the channel, with LB / RB on either side
+    frame.previous = button(frame, 34, 28, function() K.Press("previous") end)
+    frame.previous:SetPoint("TOPLEFT", PAD, -PAD)
+    frame.previous.text:SetText("<")
+    frame.next = button(frame, 34, 28, function() K.Press("next") end)
+    frame.next:SetPoint("TOPRIGHT", -PAD, -PAD)
+    frame.next.text:SetText(">")
+    frame.channel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    frame.channel:SetPoint("TOP", 0, -PAD - 6)
+    MonraTheme.Text(frame.channel, style.heading)
+
+    local field = frame:CreateTexture(nil, "BORDER")
+    MonraTheme.Fill(field, style.field)
+    field:SetPoint("TOPLEFT", PAD, -PAD - 32)
+    field:SetSize(width, 34)
+    frame.line = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    frame.line:SetPoint("LEFT", field, "LEFT", 8, 0)
+    frame.line:SetPoint("RIGHT", field, "RIGHT", -8, 0)
+    frame.line:SetFont(fontFile(), 18, "")
+    frame.line:SetWordWrap(false)
+    -- a long line shows its end, where the typing is
+    frame.line:SetJustifyH("RIGHT")
+
+    local top = -PAD - 32 - 40
+    for r = 1, 5 do
+        pool[r], rows[r] = {}, {}
+        for c = 1, MOST do
+            pool[r][c] = button(frame, KEY_W, KEY_H, function()
+                row, col = r, c
+                K.Press("type")
+                stand()
+            end)
+        end
+    end
+    local last = 6
+    rows[last] = {}
+    local total = 0
+    for _, control in ipairs(CONTROLS) do total = total + control[3] end
+    local unit, left = (width - (#CONTROLS - 1) * GAP) / total, 0
+    for i, control in ipairs(CONTROLS) do
+        local b = button(frame, control[3] * unit, KEY_H, function() K.Press(control[1]) end)
+        b.id, b.pad = control[1], control[4]
+        b.left, b.width = left, control[3] * unit
+        b:SetPoint("TOPLEFT", PAD + left, top - (last - 1) * (KEY_H + GAP) - 4)
+        b.text:SetFont(fontFile(), 15, "")
+        b.text:SetText(control[5] and word(control[5], control[2]) or control[2])
+        b.text:ClearAllPoints()
+        b.text:SetPoint("BOTTOM", 0, 8)
+        rows[last][i] = b
+        left = left + b.width + GAP
+    end
+
+    ring = CreateFrame("Frame", nil, frame)
+    ring:SetFrameLevel(frame:GetFrameLevel() + 5)
+    for _, edge in ipairs({ { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true },
+        { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+        local line = ring:CreateTexture(nil, "OVERLAY")
+        line:SetColorTexture(1, 0.82, 0, 1)
+        line:SetPoint(edge[1])
+        line:SetPoint(edge[2])
+        if edge[3] then line:SetHeight(2) else line:SetWidth(2) end
+    end
+
+    owner = CreateFrame("Frame")
+    for _, binding in ipairs(BINDINGS) do
+        if not clickers[binding[2]] then makeClicker(binding[2], binding[3]) end
+    end
+
+    local since = 0
+    frame:SetScript("OnUpdate", function(_, elapsed)
+        if held then
+            wait = wait - elapsed
+            if wait <= 0 then
+                wait = REPEAT_EVERY
+                K.Press(held)
+            end
+        end
+        since = since + elapsed
+        if since < 0.1 then return end
+        since = 0
+        if padStyle() then
+            if not bound or overridden() then bind() end
+        elseif bound then
+            unbind()
+            stand()
+            marks()
+        end
+    end)
+    frame:SetScript("OnHide", function()
+        unbind()
+    end)
+    if MonraScale then MonraScale.Register(frame) end
+end
+
+function K.IsOpen() return frame ~= nil and frame:IsShown() end
+
+function K.Open(wanted)
+    if padStyle() and inCombat() then
+        say("the keyboard cannot take the controller in a fight.")
+        return false
+    end
+    if not frame then build() end
+    choose(wanted or channel)
+    frame:Show()
+    if padStyle() then bind() end
+    refresh()
+    marks()
+    stand()
+    return true
+end
+
+function K.Close()
+    if not frame then return end
+    unbind()
+    frame:Hide()
+end
+
+function K.Toggle()
+    if K.IsOpen() then return K.Close() end
+    return K.Open()
+end
+
+---------------------------------------------------------------------------
+-- Opening with the game's chat box
+---------------------------------------------------------------------------
+
+function K.SetLanguage(id)
+    MonraLibrariesDB = MonraLibrariesDB or {}
+    MonraLibrariesDB.keyboardLanguage = LAYOUTS[id] and id or nil
+    at = 1
+    if K.IsOpen() then
+        refresh()
+        stand()
+    end
+end
+
+function K.Auto()
+    return not (MonraLibrariesDB and MonraLibrariesDB.keyboardAuto == false)
+end
+
+function K.SetAuto(on)
+    MonraLibrariesDB = MonraLibrariesDB or {}
+    MonraLibrariesDB.keyboardAuto = on and true or false
+end
+
+-- Where the game's box was going to send: read, never set.
+local function channelOf(box)
+    local ok, wanted = pcall(function()
+        local type_ = box.GetChatType and box:GetChatType() or box:GetAttribute("chatType")
+        type_ = plain(type_)
+        if not type_ then return nil end
+        if type_ == "WHISPER" then return { type = type_, target = plain(box:GetAttribute("tellTarget")) } end
+        if type_ == "CHANNEL" then return { type = type_, target = plain(box:GetAttribute("channelTarget")) } end
+        return { type = type_ }
+    end)
+    return ok and wanted or nil
+end
+
+function K.OnChatFocus(box)
+    if not (K.Auto() and padStyle()) or K.IsOpen() or inCombat() then return end
+    -- a frame later: the game has then bound its own chat buttons, and ours go on top
+    C_Timer.After(0.05, function()
+        if not K.IsOpen() and padStyle() and box:HasFocus() then K.Open(channelOf(box)) end
+    end)
+end
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("PLAYER_REGEN_DISABLED")
+events:RegisterEvent("CHAT_MSG_WHISPER")
+events:RegisterEvent("CHAT_MSG_WHISPER_INFORM")
+events:SetScript("OnEvent", function(_, event, _, sender)
+    if event == "PLAYER_LOGIN" then
+        for i = 1, NUM_CHAT_WINDOWS or 10 do
+            local box = _G["ChatFrame" .. i .. "EditBox"]
+            if box and box.HookScript then box:HookScript("OnEditFocusGained", K.OnChatFocus) end
+        end
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        -- the last moment bindings may change
+        if K.IsOpen() then K.Close() end
+    else
+        remember(sender)
+    end
+end)
+K.events = events
