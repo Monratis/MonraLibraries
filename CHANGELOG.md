@@ -1,3 +1,7 @@
+## 1.4.1.24-202612251820
+
+- Auction house prices updated (2026-12-25 18:20 UTC).
+
 ## 1.4.1.18
 
 - Settings pages can show a wide preview under a setting.
