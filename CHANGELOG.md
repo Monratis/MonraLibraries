@@ -158,3 +158,9 @@
   dispel, breaking out of fear or a root).
 
 - A settings page an addon draws itself may be wider than the text pages (up to the whole window).
+
+## 1.4.1.24
+
+- War Stomp and melee interrupts and stuns light up only when a swing reaches the target: a character standing at range is no longer told to use them.
+- Melee interrupts stay dark out of reach even when the game hides whether the cast can be stopped.
+- "Who does what" and the login notice list conflicts that cover several features again (Quest Buddy).

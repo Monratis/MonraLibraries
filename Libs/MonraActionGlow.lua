@@ -23,11 +23,14 @@ local MAGIC, CURSE, DISEASE, POISON, ENRAGE = 1, 2, 3, 4, 9
 -- The abilities of the classes, by their first rank: every rank has the same name.
 local ABILITIES = {
     -- interrupts
-    { 1766, interrupt = true }, { 6552, interrupt = true }, { 72, interrupt = true }, { 2139, interrupt = true },
+    { 1766, interrupt = true, melee = true }, { 6552, interrupt = true, melee = true },
+    { 72, interrupt = true, melee = true }, { 2139, interrupt = true },
     { 8042, interrupt = true }, { 15487, interrupt = true }, { 16979, interrupt = true },
     -- stuns: stop a cast too, on whatever can be stunned
-    { 853, stun = true }, { 5211, stun = true }, { 12809, stun = true }, { 408, stun = true }, { 20549, stun = true },
-    { 1776, stun = true },
+    { 853, stun = true }, { 5211, stun = true, melee = true }, { 12809, stun = true, melee = true },
+    { 408, stun = true, melee = true }, { 1776, stun = true, melee = true },
+    -- War Stomp goes off around the player: it has no range to a target of its own
+    { 20549, stun = true, around = true },
     -- off an enemy
     { 370, purge = { MAGIC } }, { 19801, purge = { ENRAGE } },
     -- off an ally (Dispel Magic works both ways)
@@ -94,10 +97,13 @@ local function rim(light, i)
     if layer then return layer end
     layer = CreateFrame("Frame", nil, light)
     layer:SetAllPoints()
+    -- a second region for a second answer the game may keep secret (cannot be interrupted): the two alphas multiply
+    layer.inner = CreateFrame("Frame", nil, layer)
+    layer.inner:SetAllPoints()
     layer.edges = {}
     for n, side in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" }, { "TOPLEFT", "BOTTOMLEFT" },
         { "TOPRIGHT", "BOTTOMRIGHT" } }) do
-        local edge = layer:CreateTexture(nil, "OVERLAY")
+        local edge = layer.inner:CreateTexture(nil, "OVERLAY")
         edge:SetColorTexture(1, 1, 1, 1)
         edge:SetPoint(side[1])
         edge:SetPoint(side[2])
@@ -111,6 +117,7 @@ end
 local function paint(layer, r, g, b, a)
     for _, edge in ipairs(layer.edges) do edge:SetVertexColor(r, g, b, a) end
     layer:SetAlpha(1)
+    layer.inner:SetAlpha(1)
     layer:Show()
 end
 
@@ -181,6 +188,43 @@ local function look()
     return now
 end
 
+-- Whether a swing reaches the target. Asked of the game's swing timer, as melee abilities may answer "in range" at
+-- any distance on this client. nil when the game gives no answer.
+local MAIN_HAND = 0
+local ASK_AGAIN = 1 -- seconds
+local askedAt
+
+local function swings()
+    local timer = C_SwingTimer
+    if not (timer and timer.IsTargetWithinSwingRange) then return nil end
+    if timer.EnableRangeCheck and (not askedAt or GetTime() - askedAt >= ASK_AGAIN) then
+        -- asked again and again, as the switch is shared and another addon or Edit Mode may turn it off.
+        -- We never turn it off: the game's own swing bars need it too.
+        askedAt = GetTime()
+        pcall(timer.EnableRangeCheck, MAIN_HAND, true)
+    end
+    local ok, reach = pcall(timer.IsTargetWithinSwingRange, MAIN_HAND)
+    if not ok then return nil end
+    return reach
+end
+
+-- paints the rim of something used on the target, as far as the player stands close enough for it
+local function near(ability, add, colour)
+    local reach = true
+    if ability.melee or ability.around then
+        reach = swings()
+        -- type(), as the answer may be secret and must not be compared. Without one, War Stomp stays dark (it
+        -- has nothing else to go by); a melee ability has already passed its own range check.
+        if type(reach) == "nil" then reach = not ability.around end
+    end
+    if secret(reach) then
+        local layer = add(colour)
+        if layer.SetAlphaFromBoolean then layer:SetAlphaFromBoolean(reach, 1, 0) end
+        return layer
+    end
+    if reach then return add(colour) end
+end
+
 -- learned, not waiting for its cooldown, affordable and in reach
 local function ready(name, unit)
     local usable = C_Spell.IsSpellUsable and C_Spell.IsSpellUsable(name)
@@ -215,15 +259,20 @@ local function offer(light, ability, name, now)
         end
     end
     if now.casting and ability.interrupt and ready(name, "target") then
-        local layer = add(COLOURS.interrupt)
+        local layer = near(ability, add, COLOURS.interrupt)
         -- a cast that cannot be interrupted takes its light away, whether or not we are told
-        if secret(now.locked) then
-            if layer.SetAlphaFromBoolean then layer:SetAlphaFromBoolean(now.locked, 0, 1) end
+        if not layer then
+            -- out of reach
+        elseif secret(now.locked) then
+            -- on the inner region: the outer one may already carry a secret range
+            if layer.inner.SetAlphaFromBoolean then layer.inner:SetAlphaFromBoolean(now.locked, 0, 1) end
         elseif now.locked then
             layer:SetAlpha(0)
         end
     end
-    if now.casting and ability.stun and not now.boss and ready(name, "target") then add(COLOURS.stun) end
+    if now.casting and ability.stun and not now.boss and ready(name, "target") then
+        near(ability, add, COLOURS.stun)
+    end
     if ability.purge and now.buffs then byKind(ability.purge, COLOURS.purge, "target", now.buffs) end
     if ability.cleanse then byKind(ability.cleanse, COLOURS.cleanse, now.ally, now.debuffs) end
     if ability.free then

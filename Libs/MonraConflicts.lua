@@ -437,9 +437,8 @@ function Provider:State(rule)
         return theirs and "both" or "idle", theirs
     end
     if not theirs or not needed(rule) then return nil end
-    return eachFeature(rule.feature, function(feature)
-        if self:OursOn(feature) then return "ask", theirs end
-    end)
+    -- not returned from inside eachFeature: it passes on one value only, and theirs would be lost
+    if anyOursOn(self, rule) then return "ask", theirs end
 end
 
 -- A new array of { feature, owner, off, auto, note } as GetHandledConflicts() returns it.

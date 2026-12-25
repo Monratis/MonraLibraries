@@ -194,6 +194,28 @@ bags:Choose(elv, "them")
 bags:Reset()
 check("reset turns ours on", ours.autoSell, true)
 
+-- a rule over a list of features asks like a rule over one: State still tells that theirs runs
+do
+    local saved, on = {}, true
+    loaded.Questie = true
+    local q = E:New({ folder = "Q", title = "Quests", store = function() return saved end,
+        features = {
+            ["quest.arrow"] = { label = "Arrow", on = function() return on end },
+            ["quest.icons"] = { label = "Icons", on = function() return on end },
+        },
+        rules = { { id = "questie", feature = { "quest.arrow", "quest.icons" }, addon = "Questie",
+            undecided = "yield" } } })
+    local state, theirsRuns = q:State(q.byId.questie)
+    check("list: asks", state, "ask")
+    check("list: theirs runs", theirsRuns, true)
+    check("list: both features handled", #q:Handled(), 2)
+    q.byId.questie.undecided = nil
+    check("list: named in the list", #q:Lines(), 1)
+    on = false
+    check("list: nothing of ours on, no question", q:State(q.byId.questie), nil)
+    loaded.Questie = false
+end
+
 -- answers of an old version are moved once
 local moved = 0
 local old = { saved = {} }

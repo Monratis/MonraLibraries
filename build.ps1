@@ -28,6 +28,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Scale tests failed" }
     lua tests/test_gamepad.lua
     if ($LASTEXITCODE -ne 0) { throw "Gamepad tests failed" }
+    lua tests/test_glow.lua
+    if ($LASTEXITCODE -ne 0) { throw "Glow tests failed" }
+    lua tests/test_keyboard.lua
+    if ($LASTEXITCODE -ne 0) { throw "Keyboard tests failed" }
 } finally {
     Pop-Location
 }
