@@ -246,3 +246,23 @@ check("suite: hud given back as it was", (eui.private.general.minimap.enable == 
 check("suite: no table, no question", (MonraSuites.Rule("ElvUI", "group").profile() == nil) and true or false, true)
 check("suite: no such part", (MonraSuites.Rule("ElvUI", "tracker") == nil) and true or false, true)
 ElvUI = nil
+
+-- with the Gamepad interface nothing opens by itself: one chat line per question
+local chat, opened, pad = {}, 0, true
+local kept = { providers = center.providers, open = center.Open, pad = MonraGamepad, frame = DEFAULT_CHAT_FRAME }
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, line) chat[#chat + 1] = line end }
+MonraGamepad = { IsGamepadStyle = function() return pad end }
+local questions = { { id = "a", label = "A", them = "X" } }
+center.providers, center.ready, center.frame, center.sessionStore = {}, true, nil, nil
+center.Open = function() opened = opened + 1 end
+center:Register({ folder = "Test", Rows = function() return questions end })
+center:Recheck()
+center:Recheck()
+check("pad: a line in chat, once", opened .. "/" .. #chat, "0/1")
+questions[2] = { id = "b", label = "B", them = "Y" }
+center:Recheck()
+check("pad: a new question is told", opened .. "/" .. #chat, "0/2")
+pad = false
+center:Recheck()
+check("mouse: the window opens", opened, 1)
+center.providers, center.Open, MonraGamepad, DEFAULT_CHAT_FRAME = kept.providers, kept.open, kept.pad, kept.frame

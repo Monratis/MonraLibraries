@@ -25,7 +25,7 @@
 -- The center asks on its own about an EllesmereUI module and a whole addon made for the same job (MODULE_PAIRS).
 -- Automatic rows of several addons about the same feature and owner are shown as one line.
 -- Contract: D:\ai\INTEGRATION_CONTRACT.md, "Conflict handling".
-local MINOR = 10
+local MINOR = 11
 
 local old = _G.MonraConflictCenter
 if type(old) == "table" and (tonumber(old.minor) or 0) >= MINOR then return end
@@ -1550,6 +1550,24 @@ function C:Command()
     return "/eb conflicts"
 end
 
+local function Chat(text)
+    if not DEFAULT_CHAT_FRAME then return end
+    DEFAULT_CHAT_FRAME:AddMessage("|c" .. Hex(STYLE.accent) .. T("title") .. ":|r " .. text)
+end
+
+-- Marks the open questions as told in chat this session; true when one of them was not yet.
+local function TellOnce(center, ask)
+    center.told = center.told or {}
+    local news = false
+    for _, item in ipairs(ask) do
+        if not center.told[item.key] then
+            center.told[item.key] = true
+            news = true
+        end
+    end
+    return news
+end
+
 function C:Announce()
     local notes = {}
     for _, p in ipairs(self.providers) do
@@ -1574,11 +1592,13 @@ function C:Announce()
         end
     end
     store.openNow = now
-    if #notes > 0 and DEFAULT_CHAT_FRAME then
+    if #notes > 0 then
         local text = table.concat(notes, " ")
-        if #ask > 0 then text = text .. " " .. string.format(T("chatAsk"), #ask) end
-        DEFAULT_CHAT_FRAME:AddMessage("|c" .. Hex(STYLE.accent) .. T("title") .. ":|r "
-            .. string.format(T("chat"), text, self:Command()))
+        if #ask > 0 then
+            text = text .. " " .. string.format(T("chatAsk"), #ask)
+            TellOnce(self, ask)
+        end
+        Chat(string.format(T("chat"), text, self:Command()))
     end
     return unasked
 end
@@ -1612,12 +1632,16 @@ function C:RepairPicks()
     return fixed
 end
 
--- At the start the window opens with the controller too (it is worked with the pad). Later, a window nobody asked
--- for would take the controller's buttons in the middle of play: with the Gamepad interface the chat line is all.
-function C:OpenUnasked(atStart)
+-- With the Gamepad interface a window nobody asked for would take the controller's buttons: a line in chat
+-- instead, once per question (the recheck comes back every few seconds).
+function C:OpenUnasked()
     local pad = _G.MonraGamepad
-    if not atStart and pad and pad.IsGamepadStyle and pad.IsGamepadStyle() then return end
-    self:Open()
+    if not (pad and pad.IsGamepadStyle and pad.IsGamepadStyle()) then return self:Open() end
+    local ask = self:Collect()
+    local line = TellOnce(self, ask) and string.format(T("chatAsk"), #ask)
+        -- (a pick put right at login waits for a reload, and no question says so)
+        or #ask == 0 and self.needReload and T("reloadNote")
+    if line then Chat(string.format(T("chat"), line, self:Command())) end
 end
 
 -- Looks for new questions now: the login line in chat for new notes, the window for a new question (an open window
@@ -1667,7 +1691,7 @@ function C:OnLogin()
         self.ready = true
         local fixed = self:RepairPicks()
         local unasked = self:Announce()
-        if unasked > 0 or fixed > 0 then self:OpenUnasked(true) end
+        if unasked > 0 or fixed > 0 then self:OpenUnasked() end
         if not self.ticker and C_Timer and C_Timer.NewTicker then
             self.ticker = C_Timer.NewTicker(RECHECK_EVERY, function()
                 local center = _G.MonraConflictCenter
