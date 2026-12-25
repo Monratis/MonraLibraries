@@ -98,6 +98,14 @@ local function loaded(folder)
     return ok and yes and true or false
 end
 
+-- a text an addon gives as a function; its error costs that text only, not the whole list
+local function worded(text)
+    if type(text) ~= "function" then return text end
+    local ok, value = pcall(text)
+    if ok then return value end
+    if geterrorhandler then geterrorhandler()(value) end
+end
+
 local function first(value)
     if type(value) == "table" then return value[1] end
     return value
@@ -154,9 +162,7 @@ end
 
 function Provider:Label(feature)
     local mine = self.features[feature]
-    local label = mine and mine.label
-    if type(label) == "function" then label = label() end
-    return label or feature
+    return worded(mine and mine.label) or feature
 end
 
 -- The saved tables, or nil while the addon has not loaded its settings.
@@ -344,7 +350,8 @@ function Provider:SetOurs(rule, choices)
                     ours = false
                 end
             end
-            pcall(mine.set, ours)
+            local ok, err = pcall(mine.set, ours)
+            if not ok and geterrorhandler then geterrorhandler()(err) end
         end
     end)
 end
@@ -466,8 +473,7 @@ function Provider:Handled()
 end
 
 function Provider:RuleLabel(rule)
-    if type(rule.label) == "function" then return rule.label() end
-    return rule.label or self:Label(first(rule.feature))
+    return worded(rule.label) or self:Label(first(rule.feature))
 end
 
 -- The rows of the "Who does what" window.

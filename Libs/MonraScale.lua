@@ -54,15 +54,14 @@ function S.Screen(frame)
     return (UIParent:GetWidth() or 0) / scale, (UIParent:GetHeight() or 0) / scale
 end
 
-local function apply(frame)
-    local entry = frames[frame]
-    if not entry then return end
+local function applyNow(frame, entry)
     local opts = entry.opts
     if inCombat() and (opts.hasProtectedChildren or (frame.IsProtected and frame:IsProtected())) then
         S.pending = true
         return
     end
-    local own = opts.own and opts.own() or 1
+    local own = tonumber(opts.own and opts.own()) or 1
+    if own <= 0 then own = 1 end -- (a broken saved value: no window can be shown at it)
     local scale
     if opts.fit then
         scale = S.Factor(own, frame:GetWidth(), frame:GetHeight(), opts.reserve)
@@ -81,14 +80,24 @@ local function apply(frame)
     if opts.after then opts.after(scale) end
 end
 
+-- one addon's error must not stop the others, nor the window that is just being built or shown
+local function safely(fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok and geterrorhandler then geterrorhandler()(err) end
+end
+
+local DEEPEST = 4 -- after() may resize the window, which comes back here: enough to settle, never without end
+local function apply(frame)
+    local entry = frames[frame]
+    if not entry or (entry.depth or 0) >= DEEPEST then return end
+    entry.depth = (entry.depth or 0) + 1
+    safely(applyNow, frame, entry)
+    entry.depth = entry.depth - 1
+end
+
 function S.Update(frame)
     if frame then return apply(frame) end
     S.pending = inCombat()
-    -- (one addon's error must not leave the others at the old size)
-    local function safely(fn, arg)
-        local ok, err = pcall(fn, arg)
-        if not ok and geterrorhandler then geterrorhandler()(err) end
-    end
     for i = #order, 1, -1 do
         local ref = order[i]
         local f = type(ref) == "table" and ref[1] or ref
@@ -96,11 +105,12 @@ function S.Update(frame)
             table.remove(order, i)
         end
     end
-    for _, ref in ipairs(order) do
-        local f = type(ref) == "table" and ref[1] or ref
-        if f and frames[f] then safely(apply, f) end
-    end
-    for _, fn in ipairs(listeners) do safely(fn, S.Get()) end
+    -- (over copies: a callback may register or remove one)
+    local all, told = {}, {}
+    for i, ref in ipairs(order) do all[i] = type(ref) == "table" and ref[1] or ref end
+    for i, fn in ipairs(listeners) do told[i] = fn end
+    for _, f in pairs(all) do apply(f) end
+    for _, fn in ipairs(told) do safely(fn, S.Get()) end
 end
 
 function S.Unregister(frame)

@@ -165,6 +165,11 @@
 - Melee interrupts stay dark out of reach even when the game hides whether the cast can be stopped.
 - "Who does what" and the login notice list conflicts that cover several features again (Quest Buddy).
 
+## 1.4.1.26
+
+- More stable: an error in one addon's page, window, button light or listener no longer stops the others; each is reported once in the error window (/mlib errors).
+- Values the game hides in combat are recognised before they are used, which removes a group of Lua errors.
+
 ## 1.4.1.25
 
 - A shared profiler for the Monra addons (time, garbage and long frames), used by Quest Buddy's /qb perf.

@@ -64,7 +64,7 @@ local function abilities()
     local found, any = {}, false
     for _, ability in ipairs(ABILITIES) do
         local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(ability[1])
-        if name and not secret(name) then found[name], any = ability, true end
+        if not secret(name) and name then found[name], any = ability, true end
     end
     -- spell names can arrive late: nothing is kept until there is one
     if any then byName = found end
@@ -160,7 +160,7 @@ local function held()
     local out = {}
     local api = C_LossOfControl
     if not (api and api.GetActiveLossOfControlDataCount) then return out end
-    for i = 1, api.GetActiveLossOfControlDataCount() or 0 do
+    for i = 1, known(api.GetActiveLossOfControlDataCount()) or 0 do
         local data = api.GetActiveLossOfControlData(i)
         local kind = data and known(data.locType)
         if kind then out[kind] = true end
@@ -170,7 +170,7 @@ end
 
 local function look()
     local now = {}
-    local enemy = UnitExists("target") and known(UnitCanAttack("player", "target")) and not UnitIsDeadOrGhost("target")
+    local enemy = UnitExists("target") and known(UnitCanAttack("player", "target")) and not known(UnitIsDeadOrGhost("target"))
     if enemy then
         local name, _, _, _, _, _, _, locked = UnitCastingInfo("target")
         if type(name) == "nil" then
@@ -228,7 +228,7 @@ end
 -- learned, not waiting for its cooldown, affordable and in reach
 local function ready(name, unit)
     local usable = C_Spell.IsSpellUsable and C_Spell.IsSpellUsable(name)
-    if usable ~= nil and not secret(usable) and not usable then return false end
+    if not secret(usable) and usable == false then return false end
     local cooldown = C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(name)
     if cooldown and known(cooldown.isActive) and not secret(cooldown.isOnGCD) and not cooldown.isOnGCD then
         return false
@@ -295,7 +295,7 @@ local function actionSpell(b)
         return nil
     end
     local name = id and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
-    return name and not secret(name) and name or nil
+    return known(name)
 end
 
 ---------------------------------------------------------------------------
@@ -320,28 +320,44 @@ local function shine(b, used)
 end
 
 local wasOn = {}
+local list, now -- of the update under way
+
+local function updateSource(key, source)
+    local on = not source.on or source.on()
+    if not on then
+        if wasOn[key] then
+            wasOn[key] = nil
+            for _, b in ipairs(source.buttons()) do shine(b, 0) end
+        end
+        return
+    end
+    wasOn[key] = true
+    local spell = source.spell or actionSpell
+    for _, b in ipairs(source.buttons()) do
+        local name = b:IsVisible() and spell(b)
+        local ability = name and list[name]
+        local used = 0
+        if ability then
+            now = now or look()
+            used = offer(lightOf(b), ability, name, now)
+        end
+        shine(b, used)
+    end
+end
+
+-- One addon's error leaves the others' buttons alone. It is asked again a while later, not 7 times a second.
+local REST = 5 -- seconds
+local restsUntil = {}
 
 function G.Update()
-    local list, now = abilities(), nil
+    list, now = abilities(), nil
     for key, source in pairs(sources) do
-        local on = not source.on or source.on()
-        if not on then
-            if wasOn[key] then
-                wasOn[key] = nil
-                for _, b in ipairs(source.buttons()) do shine(b, 0) end
-            end
-        else
-            wasOn[key] = true
-            local spell = source.spell or actionSpell
-            for _, b in ipairs(source.buttons()) do
-                local name = b:IsVisible() and spell(b)
-                local ability = name and list[name]
-                local used = 0
-                if ability then
-                    now = now or look()
-                    used = offer(lightOf(b), ability, name, now)
-                end
-                shine(b, used)
+        if not restsUntil[key] or GetTime() >= restsUntil[key] then
+            restsUntil[key] = nil
+            local ok, err = pcall(updateSource, key, source)
+            if not ok then
+                restsUntil[key] = GetTime() + REST
+                if geterrorhandler then geterrorhandler()(err) end
             end
         end
     end
@@ -377,6 +393,7 @@ driver:SetScript("OnEvent", function() G.Update() end)
 
 function G.Register(key, source)
     sources[key] = source
+    restsUntil[key] = nil
     watch()
 end
 

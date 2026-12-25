@@ -43,6 +43,7 @@ local function memory(key, create)
         MonraLibrariesDB = db
     end
     db.modules = db.modules or {}
+    key = tostring(key)
     local name = tostring(UnitName and UnitName("player") or "")
     local realm = tostring(GetRealmName and GetRealmName() or "")
     -- (the third: the key of older versions, without the realm)

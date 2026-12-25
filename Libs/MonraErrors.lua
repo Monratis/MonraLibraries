@@ -9,6 +9,12 @@ local win
 
 MonraErrors = {}
 
+-- a text the game keeps secret can be neither searched nor compared
+local function open_(value, instead)
+    if issecretvalue and issecretvalue(value) then return instead end
+    return tostring(value)
+end
+
 local function ours(folder)
     folder = tostring(folder)
     return folder:find("^Monra") ~= nil or OTHERS[folder:match("^[^_]+")] == true
@@ -107,7 +113,7 @@ local function makeWindow()
 end
 
 -- focus: asked for by the player. A window that opens by itself must not take the keyboard from the game.
-function MonraErrors.Show(focus)
+local function show(focus)
     if not win then pcall(makeWindow) end
     if not win then return end
     refresh()
@@ -116,6 +122,12 @@ function MonraErrors.Show(focus)
         win.edit:SetFocus()
         win.edit:HighlightText()
     end
+end
+
+-- never raises: an error of the error window would only call it again
+function MonraErrors.Show(focus)
+    local ok, err = pcall(show, focus)
+    if not ok then print("|cffff5050Monra:|r the error window failed: " .. open_(err, "<secret>")) end
 end
 
 -- in a fight nothing pops up: the window waits for its end
@@ -139,7 +151,8 @@ end
 
 -- one entry per message (repeats are counted); the window opens on each new one
 local function report(msg, stack, defer)
-    msg = tostring(msg)
+    msg = open_(msg, "<secret message>")
+    stack = stack and open_(stack, "") or ""
     local e = byKey[msg]
     if e then
         e.count = e.count + 1
@@ -148,7 +161,7 @@ local function report(msg, stack, defer)
         return
     end
     if #errors >= 30 then return end
-    e = { msg = msg, stack = stack or "", count = 1 }
+    e = { msg = msg, stack = stack, count = 1 }
     byKey[msg] = e
     errors[#errors + 1] = e
     print("|cffff5050Monra: Lua error|r " .. msg .. "  |cff8f949e(/mlib errors)|r")
@@ -166,7 +179,7 @@ if geterrorhandler and seterrorhandler then
     local previous = geterrorhandler()
     local budget, budgetAt = 0, -1
     local function handleError(msg)
-        local text = tostring(msg)
+        local text = open_(msg, "<secret message>")
         local folder, named = addonIn(text)
         if folder then
             MonraErrors.Report(text, debugstack and debugstack(4, 20, 0), true)
@@ -177,7 +190,7 @@ if geterrorhandler and seterrorhandler then
         if now - budgetAt >= 1 then budget, budgetAt = 5, now end
         if budget <= 0 then return end
         budget = budget - 1
-        local stack = debugstack(4, 20, 0) or ""
+        local stack = open_(debugstack(4, 20, 0) or "", "")
         if addonIn(stack) then MonraErrors.Report(text, stack, true) end
     end
     seterrorhandler(function(msg, ...)

@@ -39,6 +39,20 @@ local listenerCount = 0
 local lastIsGamepad = nil
 local eventFrame = nil
 
+-- An addon's own function: its error goes to the error handler and stops nothing here. Returns whether it ran, then
+-- what it returned.
+local function Try(fn, ...)
+    local ok, a = pcall(fn, ...)
+    if ok then return true, a end
+    if type(_G.geterrorhandler) == "function" then _G.geterrorhandler()(a) end
+    return false
+end
+
+-- the game keeps some values secret from addons: they may be neither compared nor counted with
+local function Secret(value)
+    return type(_G.issecretvalue) == "function" and _G.issecretvalue(value) or false
+end
+
 local function CallBool(fn)
     if type(fn) ~= "function" then return nil end
     local ok, value = pcall(fn)
@@ -125,7 +139,7 @@ local function Notify(newStyle, oldStyle)
     for i = 1, #snapshot do
         local fn = snapshot[i]
         if fn then
-            pcall(fn, isPad, wasPad, newStyle, oldStyle)
+            Try(fn, isPad, wasPad, newStyle, oldStyle)
         end
     end
 end
@@ -525,8 +539,16 @@ local function Call(widget, method, ...)
     local fn = widget and widget[method]
     if type(fn) ~= "function" then return nil end
     local ok, a, b = pcall(fn, widget, ...)
-    if ok then return a, b end
-    return nil
+    if not ok or Secret(a) or Secret(b) then return nil end
+    return a, b
+end
+
+-- The frames in a frame; none of one that addons may not touch.
+local function ChildrenOf(parent)
+    if type(parent.GetChildren) ~= "function" then return {} end
+    local got = { pcall(parent.GetChildren, parent) }
+    if not table.remove(got, 1) then return {} end
+    return got
 end
 
 local function ScriptOf(widget, name)
@@ -559,8 +581,7 @@ local function Centre(w)
 end
 
 local function Walk(parent, out)
-    if type(parent.GetChildren) ~= "function" then return end
-    local children = { parent:GetChildren() }
+    local children = ChildrenOf(parent)
     for i = 1, #children do
         local child = children[i]
         if Call(child, "IsShown") ~= false then
@@ -584,8 +605,19 @@ function G.Collect(root, withRoot)
             found[#found + 1] = { widget = root, x = x, y = y, order = #found + 1 }
         end
     end
+    -- First by height alone, then line by line. (One sort that takes heights 6 apart for equal has no order: a = b
+    -- and b = c, but a > c. On buttons that stand on a slope the pad then jumped up and down the window.)
     table.sort(found, function(a, b)
-        if math.abs(a.y - b.y) > 6 then return a.y > b.y end
+        if a.y ~= b.y then return a.y > b.y end
+        return a.order < b.order
+    end)
+    local line, top = 0, nil
+    for i = 1, #found do
+        if not top or top - found[i].y > 6 then line, top = line + 1, found[i].y end
+        found[i].line = line
+    end
+    table.sort(found, function(a, b)
+        if a.line ~= b.line then return a.line < b.line end
         if a.x ~= b.x then return a.x < b.x end
         return a.order < b.order
     end)
@@ -677,8 +709,7 @@ local function ScrollIntoView(widget, window)
 end
 
 local function FindScroll(root)
-    if type(root.GetChildren) ~= "function" then return nil end
-    local children = { root:GetChildren() }
+    local children = ChildrenOf(root)
     for i = 1, #children do
         local child = children[i]
         if Call(child, "IsShown") ~= false then
@@ -697,6 +728,13 @@ end
 local besides = {} -- entries { frame, isBeside(), refresh() }, in the order attached
 local holder      -- the entry that has the pad now
 
+-- (over a copy: one of them may go away meanwhile)
+local function RefreshBesides()
+    local all = {}
+    for i = 1, #besides do all[i] = besides[i] end
+    for i = 1, #all do all[i].refresh() end
+end
+
 function G.PassPad()
     local list, at = {}, 0
     for i = 1, #besides do
@@ -709,7 +747,7 @@ function G.PassPad()
     end
     holder = list[at + 1]
     if holder then holder.given = nil end
-    for i = 1, #besides do besides[i].refresh() end
+    RefreshBesides()
     return holder ~= nil
 end
 
@@ -721,7 +759,7 @@ function G.GivePad(frame)
         if e.frame == frame and e.isBeside() and (type(frame.IsVisible) ~= "function" or frame:IsVisible())
             and e.hasItems() then
             holder, e.given = e, true
-            for j = 1, #besides do besides[j].refresh() end
+            RefreshBesides()
             return true
         end
     end
@@ -743,7 +781,7 @@ end
 function G.DropPad(frame)
     if not holder or holder.frame ~= frame then return false end
     holder = nil
-    for i = 1, #besides do besides[i].refresh() end
+    RefreshBesides()
     return true
 end
 
@@ -893,7 +931,7 @@ function G.AttachNav(frame, opts)
 
     local function Root()
         if type(opts.getRoot) == "function" then
-            local ok, root = pcall(opts.getRoot)
+            local ok, root = Try(opts.getRoot)
             if ok and type(root) == "table" then return root end
         end
         return frame
@@ -909,7 +947,7 @@ function G.AttachNav(frame, opts)
             return list
         end
         if type(opts.getItems) ~= "function" then return {} end
-        local ok, list = pcall(opts.getItems)
+        local ok, list = Try(opts.getItems)
         if not ok or type(list) ~= "table" then return {} end
         local out = {}
         for i = 1, #list do
@@ -922,7 +960,7 @@ function G.AttachNav(frame, opts)
     end
 
     local function ApplyFocus(items)
-        if fighting or Waiting() or not G.IsGamepadStyle()
+        if not alive or fighting or Waiting() or not G.IsGamepadStyle()
             or not (type(frame.IsShown) ~= "function" or frame:IsShown()) then
             HideRing()
             return nil
@@ -941,7 +979,7 @@ function G.AttachNav(frame, opts)
         end
         -- first the caller scrolls or switches to it, then the ring goes on
         if type(opts.onFocus) == "function" then
-            pcall(opts.onFocus, target, focusIdx)
+            Try(opts.onFocus, target, focusIdx)
         end
         if ring then ring:FocusWidget(target) end
         if auto then Hover(target) end
@@ -986,7 +1024,7 @@ function G.AttachNav(frame, opts)
                 or (button == "PADDLEFT" and "LEFT")
                 or "RIGHT"
             if type(opts.onMove) == "function" then
-                local ok, handled = pcall(opts.onMove, dir)
+                local ok, handled = Try(opts.onMove, dir)
                 if ok and handled then return true end
             end
             if auto and #items > 0 then
@@ -1012,10 +1050,10 @@ function G.AttachNav(frame, opts)
         elseif button == "PAD1" then
             if not cur then return false end -- nothing to press: A stays the game's
             if type(opts.onConfirm) == "function" then
-                pcall(opts.onConfirm, cur, focusIdx)
+                Try(opts.onConfirm, cur, focusIdx)
             elseif auto then
                 Hover(nil)
-                pcall(Press, cur, "LeftButton")
+                Try(Press, cur, "LeftButton")
                 -- the press may have drawn the window anew: the ring follows on the next frame
                 if _G.C_Timer and _G.C_Timer.After then _G.C_Timer.After(0, function() ApplyFocus() end) end
             else
@@ -1025,7 +1063,7 @@ function G.AttachNav(frame, opts)
         elseif button == "PAD2" then
             if beside then
                 holder = nil
-                if type(opts.onCancel) == "function" then pcall(opts.onCancel) end
+                if type(opts.onCancel) == "function" then Try(opts.onCancel) end
                 Refresh()
                 -- handed over by the game's own shortcut: B goes on to the game, which closes its side of it
                 if entry.given then
@@ -1033,31 +1071,31 @@ function G.AttachNav(frame, opts)
                     return false
                 end
             elseif type(opts.onCancel) == "function" then
-                pcall(opts.onCancel)
+                Try(opts.onCancel)
             elseif type(frame.Hide) == "function" then
                 frame:Hide()
             end
             return true
         elseif button == "PAD3" and type(opts.onX) == "function" then
-            pcall(opts.onX, cur, focusIdx)
+            Try(opts.onX, cur, focusIdx)
             return true
         elseif button == "PAD4" and type(opts.onY) == "function" then
-            pcall(opts.onY, cur, focusIdx)
+            Try(opts.onY, cur, focusIdx)
             return true
         elseif button == "PAD3" and auto and cur then
-            pcall(Press, cur, "RightButton")
+            Try(Press, cur, "RightButton")
             return true
         elseif button == "PADLSHOULDER" and type(opts.onTab) == "function" then
-            pcall(opts.onTab, -1)
+            Try(opts.onTab, -1)
             return true
         elseif button == "PADRSHOULDER" and type(opts.onTab) == "function" then
-            pcall(opts.onTab, 1)
+            Try(opts.onTab, 1)
             return true
         elseif button == "PADLTRIGGER" and type(opts.onPage) == "function" then
-            pcall(opts.onPage, -1)
+            Try(opts.onPage, -1)
             return true
         elseif button == "PADRTRIGGER" and type(opts.onPage) == "function" then
-            pcall(opts.onPage, 1)
+            Try(opts.onPage, 1)
             return true
         elseif auto and (button == "PADLTRIGGER" or button == "PADRTRIGGER") then
             local scroll = FindScroll(Root())
@@ -1097,7 +1135,7 @@ function G.AttachNav(frame, opts)
         -- asked before the press: it may move the focus somewhere else
         local repeats = button == "PADDUP" or button == "PADDDOWN"
         if not repeats and DPAD[button] and type(opts.canRepeat) == "function" then
-            local ok, yes = pcall(opts.canRepeat, GetVisibleItems()[focusIdx])
+            local ok, yes = Try(opts.canRepeat, GetVisibleItems()[focusIdx])
             repeats = ok and yes == true
         elseif not repeats and DPAD[button] and auto then
             repeats = Call(GetVisibleItems()[focusIdx], "GetObjectType") == "Slider"
@@ -1127,7 +1165,7 @@ function G.AttachNav(frame, opts)
         if not alive then return end
         focused = nil
         if type(opts.startIndex) == "function" then
-            local ok, i = pcall(opts.startIndex)
+            local ok, i = Try(opts.startIndex)
             if ok and type(i) == "number" then focusIdx = i end
         end
         Refresh()

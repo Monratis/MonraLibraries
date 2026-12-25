@@ -468,9 +468,15 @@ function C:Register(provider)
     table.sort(self.providers, function(a, b) return a.folder < b.folder end)
 end
 
+-- (caught, so one addon's error keeps the window working, but still told to the error handler)
+local function Told(ok, err)
+    if not ok and geterrorhandler then geterrorhandler()(err) end
+end
+
 local function SafeRows(p, cache)
     if cache and cache[p] then return cache[p] end
     local ok, rows = pcall(p.Rows)
+    Told(ok, rows)
     if not ok or type(rows) ~= "table" then
         if cache then cache[p] = {} end
         return {}
@@ -598,6 +604,7 @@ end
 local function CallChoose(center, provider, id, choice, row)
     if type(provider.Choose) == "function" then
         local ok, reload = pcall(provider.Choose, id, choice)
+        Told(ok, reload)
         if ok and reload then center.needReload = true end
     end
     ApplyFolders(center, row, choice)
@@ -1413,7 +1420,7 @@ function C:Refresh(keep)
             local folder, name = CardOf(item.row)
             local c = card(folder, name)
             -- the rows' own name for that addon, when they use its plain one
-            if folder and not SHORT[folder] and item.row.folder == folder then c.name = c.name or item.row.them end
+            if folder and not SHORT[folder] and item.row.folder == folder then c.name = c.name or tostring(item.row.them or folder) end
             c.items[#c.items + 1] = item
             if item.row.choice == nil then c.open = c.open + 1 end
             if item.row.choice ~= "us" then c.notUs = c.notUs + 1 end
@@ -1548,6 +1555,7 @@ function C:Announce()
     for _, p in ipairs(self.providers) do
         if type(p.NewNotes) == "function" then
             local ok, list = pcall(p.NewNotes)
+            Told(ok, list)
             if ok and type(list) == "table" then
                 for _, n in ipairs(list) do notes[#notes + 1] = tostring(n) end
             end

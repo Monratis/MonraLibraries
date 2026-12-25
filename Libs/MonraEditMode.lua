@@ -66,6 +66,19 @@ local function inCombat()
     return InCombatLockdown and InCombatLockdown() and true or false
 end
 
+-- An addon's own function: its error goes to the error handler and stops nothing here. Returns whether it ran, then
+-- what it returned.
+local function try(fn, ...)
+    local ok, a, b = pcall(fn, ...)
+    if ok then return true, a, b end
+    if geterrorhandler then geterrorhandler()(a) end
+    return false
+end
+
+local function secret(value)
+    return issecretvalue ~= nil and issecretvalue(value) or false
+end
+
 local function say(message)
     print("|cffffd100Monra:|r " .. message)
 end
@@ -106,15 +119,20 @@ end
 local function box(entry)
     local frame = entry.frame
     local x, y = frame:GetCenter()
-    if not x then return nil end
+    local w, h = frame:GetWidth(), frame:GetHeight()
+    -- (a block that holds something the game keeps secret can have a secret place and size: not one to move now)
+    if secret(x) or secret(y) or secret(w) or secret(h) or not x then return nil end
     local k = frame:GetScale() or 1
     local ux, uy = UIParent:GetCenter()
-    local w, h = (frame:GetWidth() or 0) * k, (frame:GetHeight() or 0) * k
+    w, h = (w or 0) * k, (h or 0) * k
     return x * k - ux, y * k - uy, math.max(w, 60) / 2, math.max(h, 20) / 2
 end
 
 local function available(entry)
-    if entry.shown and not entry.shown() then return false end
+    if entry.shown then
+        local ok, shown = try(entry.shown)
+        if not (ok and shown) then return false end
+    end
     return not filter or entry.group == filter
 end
 
@@ -129,10 +147,25 @@ end
 ---------------------------------------------------------------------------
 -- Attached blocks. Saved per character: the places are too.
 ---------------------------------------------------------------------------
+local SIDES = { LEFT = true, RIGHT = true, TOP = true, BOTTOM = true }
+local checked -- the saved table looked through already
+
 local function anchors()
-    MonraLibrariesCharDB = MonraLibrariesCharDB or {}
-    MonraLibrariesCharDB.anchors = MonraLibrariesCharDB.anchors or {}
-    return MonraLibrariesCharDB.anchors
+    if type(MonraLibrariesCharDB) ~= "table" then MonraLibrariesCharDB = {} end
+    local all = MonraLibrariesCharDB.anchors
+    if type(all) ~= "table" then
+        all = {}
+        MonraLibrariesCharDB.anchors = all
+    end
+    if checked ~= all then
+        checked = all
+        -- a damaged one (a save cut short, an older version) is let go: the block just stands where it is
+        for key, a in pairs(all) do
+            if type(a) ~= "table" or type(a.to) ~= "string" or not SIDES[a.side] or type(a.gap) ~= "number"
+                or type(a.along) ~= "number" then all[key] = nil end
+        end
+    end
+    return all
 end
 
 -- which of the block's points stays put when its size changes: -1 left / bottom, 0 middle, 1 right / top
@@ -144,7 +177,9 @@ end
 
 -- a block that stands somewhere else for now (docked in a panel) neither follows nor leads
 local function placed(entry)
-    return not entry.placed or entry.placed() and true or false
+    if not entry.placed then return true end
+    local ok, here = try(entry.placed)
+    return ok and here and true or false
 end
 
 local function words(value)
@@ -159,10 +194,11 @@ local function words(value)
     return table.concat(out, ";")
 end
 
--- the saved place in words ("": the default one), to see whether something else moved the block
+-- the saved place in words ("": the default one), to see whether something else moved the block; nil: it cannot say
 local function savedPlace(entry)
-    if entry.snapshot then return words(entry.snapshot()) end
-    local x, y = entry.load()
+    local ok, x, y = try(entry.snapshot or entry.load)
+    if not ok then return nil end
+    if entry.snapshot then return words(x) end
     return words(x and { x, y })
 end
 
@@ -191,9 +227,11 @@ local function apply(key)
     local a = anchors()[key]
     local child, to = byKey[key], a and byKey[a.to]
     if not (child and to) or inCombat() or not (placed(child) and placed(to)) then return end
-    if savedPlace(child) ~= a.saved then
+    local saved = savedPlace(child)
+    if not saved then return end
+    if saved ~= a.saved then
         -- moved or reset by something else: a reset lets go, a move is kept
-        if savedPlace(child) == "" then anchors()[key] = nil
+        if saved == "" then anchors()[key] = nil
         else anchors()[key] = relation(child, to) or a end
         return
     end
@@ -210,8 +248,7 @@ local function apply(key)
         x = tx + tfx * thw + a.along - fx * hw
         y = ty + (a.side == "BOTTOM" and -1 or 1) * (thh + hh + a.gap)
     end
-    child.save(round(x), round(y))
-    a.saved = savedPlace(child)
+    if try(child.save, round(x), round(y)) then a.saved = savedPlace(child) end
 end
 
 -- everything that hangs on `key`
@@ -259,8 +296,12 @@ local function reattach(entry)
     if a and byKey[a.to] then anchors()[entry.key] = relation(entry, byKey[a.to]) or a end
 end
 
--- every attached block back beside its own, the ones others hang on first
+-- every attached block back beside its own, the ones others hang on first (in a fight: once it is over)
 local function followAll()
+    if inCombat() then
+        E.unfollowed = true
+        return
+    end
     local done = {}
     local function settle(key)
         local a = anchors()[key]
@@ -403,12 +444,13 @@ local function applyPick(target)
     if what == "attach" then
         if not E.Attach(from.key, target.key) then say("those two cannot be attached that way round.") end
     else
-        local size = target[what] and target[what].get()
+        local size
+        if target[what] then size = select(2, try(target[what].get)) end
         if not size then
             local _, _, hw, hh = box(target)
-            size = what == "width" and hw * 2 or hh * 2
+            size = hw and (what == "width" and hw * 2 or hh * 2)
         end
-        from[what].set(size)
+        if size and from[what] then try(from[what].set, size) end
         follow(from.key, { [from.key] = true })
     end
     pick = nil
@@ -462,13 +504,15 @@ local function move(entry, x, y, snapping)
     local lineX, lineY
     if snapping then
         local _, _, hw, hh = box(entry)
-        local xs, ys = snapLines(entry)
-        x, lineX = E.Snap(x, hw, xs)
-        y, lineY = E.Snap(y, hh, ys)
+        if hw then
+            local xs, ys = snapLines(entry)
+            x, lineX = E.Snap(x, hw, xs)
+            y, lineY = E.Snap(y, hh, ys)
+        end
     end
     local w, h = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
     x, y = math.max(-w, math.min(w, x)), math.max(-h, math.min(h, y))
-    entry.save(round(x), round(y))
+    if not try(entry.save, round(x), round(y)) then return end
     reattach(entry)
     follow(entry.key, { [entry.key] = true })
     for _, other in ipairs(entries) do
@@ -482,6 +526,7 @@ end
 local function nudge(dx, dy)
     if not (selected and selected.handle and selected.handle:IsShown()) then return false end
     local x, y = box(selected)
+    if not x then return false end
     move(selected, x + dx, y + dy, false)
     return true
 end
@@ -628,7 +673,7 @@ local function coordinate(parent, name, other)
         self:ClearFocus()
         if value and selected and selected.handle and selected.handle:IsShown() then
             local x, y = box(selected)
-            move(selected, other == 2 and value or x, other == 1 and value or y, false)
+            if x then move(selected, other == 2 and value or x, other == 1 and value or y, false) end
         end
         readout()
     end)
@@ -680,7 +725,7 @@ local function resetSelected()
     if not selected or inCombat() then return end
     pick = nil
     E.Detach(selected.key)
-    selected.save(nil)
+    try(selected.save, nil)
     follow(selected.key, { [selected.key] = true })
     redraw()
 end
@@ -732,7 +777,8 @@ end
 local function resize(dir)
     if not resizable(selected) or inCombat() then return end
     local width = selected.width
-    width.set(width.get() + dir * width.step)
+    local ok, now = try(width.get)
+    if ok and now then try(width.set, now + dir * width.step) end
     redraw()
 end
 
@@ -958,10 +1004,14 @@ local function tell(open)
 end
 
 local function take(entry)
-    local was = {
-        width = entry.width and entry.width.get(), height = entry.height and entry.height.get(),
-    }
-    if entry.snapshot then was.own = entry.snapshot() else was.x, was.y = entry.load() end
+    local was = {}
+    for _, side in ipairs({ "width", "height" }) do
+        if entry[side] then was[side] = select(2, try(entry[side].get)) end
+    end
+    local ok, x, y = try(entry.snapshot or entry.load)
+    -- (known: a place that could not be read is not put back, as nil would mean the default one)
+    was.known = ok
+    if entry.snapshot then was.own = x else was.x, was.y = x, y end
     snapshot[entry] = was
 end
 
@@ -1032,24 +1082,33 @@ function E.Close()
     backToGame()
 end
 
+local function restoreSize(entry, was)
+    for _, side in ipairs({ "width", "height" }) do
+        if was[side] and entry[side] and entry[side].get() ~= was[side] then entry[side].set(was[side]) end
+    end
+end
+
+local function restorePlace(entry, was)
+    if not was.known then return end
+    if entry.restore and entry.snapshot then
+        if words(entry.snapshot()) ~= words(was.own) then entry.restore(was.own) end
+    elseif not entry.snapshot then
+        local x, y = entry.load()
+        if x ~= was.x or y ~= was.y then entry.save(was.x, was.y) end
+    end
+end
+
 -- everything back where it was when the screen was opened
 function E.Cancel()
     if not mode then return end
     if not inCombat() then
         E.restoring = true
-        for entry, was in pairs(snapshot) do
-            for _, side in ipairs({ "width", "height" }) do
-                if was[side] and entry[side].get() ~= was[side] then entry[side].set(was[side]) end
-            end
-        end
-        for entry, was in pairs(snapshot) do
-            if entry.restore then
-                if words(entry.snapshot()) ~= words(was.own) then entry.restore(was.own) end
-            else
-                local x, y = entry.load()
-                if x ~= was.x or y ~= was.y then entry.save(was.x, was.y) end
-            end
-        end
+        -- each on its own: one that fails must not keep the others from going back, or the screen open.
+        -- (over a copy: putting a block back can register it anew)
+        local all = {}
+        for entry, was in pairs(snapshot) do all[entry] = was end
+        for entry, was in pairs(all) do try(restoreSize, entry, was) end
+        for entry, was in pairs(all) do try(restorePlace, entry, was) end
         local now = anchors()
         for key in pairs(now) do now[key] = nil end
         for key, a in pairs(anchorSnapshot) do now[key] = a end
@@ -1096,7 +1155,15 @@ function E.Register(spec)
     end
     byKey[spec.key] = spec
     watchSize(spec)
+    -- registered anew while the screen is open: Cancel still brings back what was there when it opened
+    local was = old and old ~= spec and mode and snapshot[old]
+    if was then
+        snapshot[old] = nil
+        if selected == old then selected = spec end
+        if pick and (pick.from == old or pick.over == old) then pick = nil end
+    end
     E.Refresh()
+    if was and (old.snapshot ~= nil) == (spec.snapshot ~= nil) then snapshot[spec] = was end
     return spec
 end
 
@@ -1164,7 +1231,7 @@ events:RegisterEvent("DISPLAY_SIZE_CHANGED")
 local function watchScale()
     if MonraScale and MonraScale.OnChanged and not E.scaleWatched then
         E.scaleWatched = true
-        MonraScale.OnChanged(function() C_Timer.After(0.25, followAll) end)
+        MonraScale.OnChanged(function() C_Timer.After(0.25, function() followAll() end) end)
     end
 end
 
@@ -1173,9 +1240,7 @@ events:SetScript("OnEvent", function(_, event)
         hookGame()
         watchScale()
         -- a little later: every addon has registered and placed its blocks
-        C_Timer.After(1, function()
-            if inCombat() then E.unfollowed = true else followAll() end
-        end)
+        C_Timer.After(1, function() followAll() end)
     elseif event == "PLAYER_REGEN_ENABLED" then
         if E.unfollowed then
             E.unfollowed = nil
@@ -1188,7 +1253,7 @@ events:SetScript("OnEvent", function(_, event)
         watchScale()
         -- a frame later: the addons put their blocks back first
         C_Timer.After(0.25, function()
-            if not inCombat() then followAll() end
+            followAll()
             if not mode then return end
             if mode == "own" then drawGrid() paintButtons() end
             redraw()

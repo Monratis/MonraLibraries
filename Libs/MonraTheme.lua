@@ -210,16 +210,21 @@ function T.OnChanged(fn)
     end
 end
 
+-- (one addon's error must not leave the others in the old colours)
+local function safely(fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok and geterrorhandler then geterrorhandler()(err) end
+end
+
 function T.Refresh()
     load()
     for setter, list in pairs(painted) do
-        for region, entry in pairs(list) do apply(setter, region, entry[1], entry[2]) end
+        for region, entry in pairs(list) do safely(apply, setter, region, entry[1], entry[2]) end
     end
-    -- (one addon's error must not leave the others in the old colours)
-    for _, fn in ipairs(listeners) do
-        local ok, err = pcall(fn, T.Get())
-        if not ok and geterrorhandler then geterrorhandler()(err) end
-    end
+    -- (over a copy: one of them may remove itself)
+    local told = {}
+    for i, fn in ipairs(listeners) do told[i] = fn end
+    for _, fn in ipairs(told) do safely(fn, T.Get()) end
 end
 
 local function save(key, value)

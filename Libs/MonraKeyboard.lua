@@ -159,7 +159,7 @@ local function label(type_, target)
     local name = NAMES[type_] and word(NAMES[type_][1], NAMES[type_][2]) or type_
     if type_ == "WHISPER" then return word("WHISPER", name) .. ": " .. tostring(target) end
     if type_ == "CHANNEL" then
-        local channelName = GetChannelName and select(2, GetChannelName(target))
+        local channelName = GetChannelName and plain(select(2, GetChannelName(target)))
         return channelName and (target .. ". " .. channelName) or ("Channel " .. tostring(target))
     end
     return name
@@ -188,7 +188,7 @@ function K.Channels()
     if GetChannelList then
         local list = { GetChannelList() }
         for i = 1, #list, 3 do
-            if not list[i + 2] then add("CHANNEL", list[i]) end
+            if not plain(list[i + 2]) and plain(list[i]) then add("CHANNEL", list[i]) end
         end
     end
     return out
@@ -340,7 +340,7 @@ function K.Focused() return focused() end
 local function middle(b) return b.left + b.width / 2 end
 
 function K.Move(direction)
-    if not K.IsOpen() then return end
+    if not K.IsOpen() or not focused() then return end
     if direction == "LEFT" or direction == "RIGHT" then
         col = (col - 1 + (direction == "LEFT" and -1 or 1)) % #rows[row] + 1
     else

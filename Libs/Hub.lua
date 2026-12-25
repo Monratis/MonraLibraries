@@ -88,6 +88,14 @@ local ART = { QuestTrackerPro = SCREEN .. "WailingCaverns", WhoWonThat = SCREEN 
     PrivateFriendsList = SCREEN .. "DireMaul", MonraLibraries = SCREEN .. "Maraudon" }
 local ART_SHAPE, ART_TOP, ART_BOTTOM = 2.26, 0.23, 0.82
 
+-- One addon's error costs its own line, not the window: it goes to the error handler. Returns whether it ran, then
+-- what it returned.
+local function try(fn, ...)
+    local ok, value = pcall(fn, ...)
+    if not ok and geterrorhandler then geterrorhandler()(value) end
+    return ok, value
+end
+
 local function metadata(folder, field)
     local get = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
     return get and get(folder, field)
@@ -805,9 +813,11 @@ function Hub:PageFrame(page)
         return frame
     end
     for _, row in ipairs(page.rows) do
-        local widget = BUILD[row.kind](frame, row, BODY)
-        widget.row = row
-        page.widgets[#page.widgets + 1] = widget
+        local ok, widget = try(BUILD[row.kind], frame, row, BODY)
+        if ok then
+            widget.row = row
+            page.widgets[#page.widgets + 1] = widget
+        end
     end
     self:Layout(page)
     return frame
@@ -818,8 +828,11 @@ function Hub:Layout(page)
     local y, shade = 4, 0
     for _, widget in ipairs(page.widgets) do
         local row = widget.row
-        local shown = (not row.module or row.module.open)
-            and (not row.applies or (row.applies() and true or false))
+        local shown = not row.module or row.module.open
+        if shown and row.applies then
+            local ok, applies = try(row.applies)
+            shown = not ok or (applies and true or false)
+        end
         widget:SetShown(shown)
         if shown then
             widget.y = y
@@ -844,7 +857,7 @@ function Hub:Refresh()
     local page = self.page
     if not page then return end
     for _, widget in ipairs(page.widgets) do
-        if widget.refresh then widget.refresh() end
+        if widget.refresh then try(widget.refresh) end
     end
     if not page.canvas then
         self:Layout(page)
@@ -1227,8 +1240,7 @@ function Hub:ShowHome(index)
             local line = home.rows[shown]
             line.row = row
             line.label:SetText((row.name:gsub("%s*%b()$", ""))) -- the tooltip says the rest
-            line.refresh()
-            line:Show()
+            line:SetShown((try(line.refresh)))
         end
     end
     for i = shown + 1, 6 do home.rows[i]:Hide() end
@@ -1445,16 +1457,15 @@ end
 function Hub:Jump(result)
     self.pageOf[result.addon] = result.page
     self:Select(result.addon, "settings")
-    local widget = self.page and self.page.widgets[result.row]
-    if not widget then return end
+    local row = self.page and self.page.rows[result.row]
+    if not row then return end
     -- a line that does not apply now: the nearest parent that does stands for it
-    local row = widget.row
     while row.applies and not row.applies() and row.parent do row = row.parent end
     if row.module and not row.module.open then
         row.module.open = true
         self:Refresh()
     end
-    widget = nil
+    local widget
     for _, other in ipairs(self.page.widgets) do
         if other.row == row then widget = other end
     end
@@ -2493,7 +2504,7 @@ function Hub:Build()
     done:SetPoint("BOTTOMRIGHT", -LEFT, 10)
     f.done = done
 
-    if MonraGamepad and MonraGamepad.AttachNav then Hub:BuildGamepad(f) end
+    if MonraGamepad and MonraGamepad.AttachNav then try(Hub.BuildGamepad, Hub, f) end
 end
 
 function Hub:Open(selectIndex, selectView)
@@ -2564,7 +2575,8 @@ local function lowest(menu, anchor, own)
     while found do
         found = false
         for _, child in ipairs(children) do
-            if child ~= own and child ~= last and child:IsShown() and child:GetNumPoints() > 0 then
+            if child ~= own and child ~= last and not (child.IsForbidden and child:IsForbidden())
+                and child:IsShown() and child:GetNumPoints() > 0 then
                 local point, to, toPoint = child:GetPoint(1)
                 if point == "TOP" and to == last and toPoint == "BOTTOM" then
                     last, found = child, true
