@@ -1677,10 +1677,10 @@ Hub:Register("MonraLibraries", function(api)
             list:Add("theme", "The theme's own")
             return list:GetData()
         end, "The highlight colour: your character's class, or the one the theme comes with.")
-    layout:AddInitializer(api.CreateSettingsButtonInitializer("Frames on screen", "Move frames", function()
+    layout:AddInitializer(api.CreateSettingsButtonInitializer("Frames on screen", "Edit UI", function()
         if MonraHub.frame then MonraHub.frame:Hide() end
         MonraEditMode.Open()
-    end, "Every Monra addon's frames on one screen: drag them, or move them with the keys or a controller."))
+    end, "Every Monra addon's frames on one screen: drag and resize them, with the mouse, the keys or a controller."))
     if MonraKeyboard then
         layout:AddInitializer(api.CreateSettingsButtonInitializer("Chat keyboard", "Open keyboard", function()
             if MonraHub.frame then MonraHub.frame:Hide() end
@@ -2476,7 +2476,7 @@ function Hub:Build()
     rect(f, "BORDER", GOLD, 0.35, 1, HEIGHT - FOOT, WIDTH - 2, 1)
     local conflicts = button(f, "Who does what", 160, 32, function() Hub:OpenConflicts() end, true)
     f.conflicts = conflicts
-    f.edit = button(f, "Move frames", 130, 32, function()
+    f.edit = button(f, "Edit UI", 130, 32, function()
         f:Hide()
         MonraEditMode.Open()
     end, true)

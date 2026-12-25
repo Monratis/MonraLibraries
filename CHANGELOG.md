@@ -173,3 +173,9 @@
 ## 1.4.1.25
 
 - A shared profiler for the Monra addons (time, garbage and long frames), used by Quest Buddy's /qb perf.
+
+## 1.4.1.27
+
+- "Who does what" also finds addons it did not know: two that took over the same part of the game's screen are asked about, and nothing is turned off without your choice.
+- Two other addons doing the same job (nameplates, auction house and more) are asked about too.
+- With the Gamepad interface the "Who does what" window never opens by itself; a chat line says a question is waiting.

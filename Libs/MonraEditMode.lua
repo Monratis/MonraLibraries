@@ -18,6 +18,9 @@
 --     width = { get = function() return w end, set = function(w) end },   -- optional, UIParent's units:
 --     height = { get = ..., set = ... },    --   the block can take another block's width / height
 --   (width.step, optional: the block also gets Shorter / Longer buttons, the minus and equals keys and the pad)
+--     scale = { get = function() return 1 end, set = function(factor) end }, -- optional: the block can be made
+--   (smaller and bigger: the Size buttons, the mouse wheel, Ctrl + minus / equals and the pad. step (0.1), min (0.5)
+--   and max (2) are optional)
 --     snapshot = function() return any end, restore = function(any) end,  -- optional: what Cancel brings back,
 --   })                                      --   when load / save cannot say it
 --   x, y: the frame's middle from the middle of the screen, in UIParent's units.
@@ -61,6 +64,10 @@ local pick -- choosing another block: { what = "attach" | "width" | "height", fr
 local anchorSnapshot = {}
 local snapshot = {}
 local ui -- the frames, built on the first opening
+
+local function scalable(entry)
+    return entry ~= nil and entry.scale ~= nil
+end
 
 local function inCombat()
     return InCombatLockdown and InCombatLockdown() and true or false
@@ -435,7 +442,21 @@ local function redraw()
         end
     end
     readout()
+    if ui and ui.sizeRow then ui.sizeRow() end
     if paintActions then paintActions() end
+end
+
+-- one step smaller (-1) or bigger (1), for blocks that can be scaled
+local function rescale(entry, dir)
+    if not scalable(entry) or inCombat() then return end
+    local scale = entry.scale
+    local ok, now = try(scale.get)
+    if not (ok and now) then return end
+    local step = scale.step or 0.1
+    local value = math.floor((now + dir * step) / step + 0.5) * step
+    value = math.max(scale.min or 0.5, math.min(scale.max or 2, value))
+    if not try(scale.set, value) then return end
+    E.Follow(entry.key)
 end
 
 local function applyPick(target)
@@ -566,6 +587,12 @@ local function makeHandle(entry)
             entry.settings()
         end
     end)
+    h:EnableMouseWheel(true)
+    h:SetScript("OnMouseWheel", function(_, delta)
+        if pick or not scalable(entry) then return end
+        select_(entry)
+        rescale(entry, delta > 0 and 1 or -1)
+    end)
     h:SetScript("OnDragStart", function()
         if inCombat() or pick or selected ~= entry then return end
         local x, y = box(entry)
@@ -601,8 +628,12 @@ end
 local function layout()
     local pad = MonraGamepad and MonraGamepad.IsGamepadStyle() or false
     local open = pad or db().more == true
+    local row = scalable(selected) and 34 or 0
     ui.extra:SetShown(open)
-    ui.bar:SetHeight(open and 154 or 66)
+    ui.extra:ClearAllPoints()
+    ui.extra:SetPoint("TOPLEFT", 0, -62 - row)
+    ui.extra:SetPoint("BOTTOMRIGHT")
+    ui.bar:SetHeight((open and 154 or 66) + row)
     ui.more.text:SetText(open and "Less" or "More")
     ui.more:SetShown(not pad)
 end
@@ -757,7 +788,7 @@ paintActions = function()
     enable(ui.width, selected ~= nil and selected.width ~= nil)
     enable(ui.height, selected ~= nil and selected.height ~= nil)
     local sizable = resizable(selected)
-    if not sizable then resizing = false end
+    if not (sizable or scalable(selected)) then resizing = false end
     ui.shorter:SetShown(sizable)
     ui.longer:SetShown(sizable)
     local pad = MonraGamepad and MonraGamepad.IsGamepadStyle() or false
@@ -767,7 +798,10 @@ paintActions = function()
         MonraGamepad.MarkButton(ui.width, pad and "PADLSTICK" or nil, at)
         MonraGamepad.MarkButton(ui.height, pad and "PADRSTICK" or nil, at)
         -- one button turns the D-pad's left and right into shorter and longer
-        MonraGamepad.MarkButton(ui.shorter, pad and "PADBACK" or nil, at)
+        MonraGamepad.MarkButton(ui.shorter, pad and sizable and "PADBACK" or nil, at)
+        MonraGamepad.MarkButton(ui.smaller, pad and not sizable and "PADBACK" or nil, at)
+        ui.smaller.text:SetText(resizing and "Down -" or "Smaller")
+        ui.bigger.text:SetText(resizing and "Up +" or "Bigger")
         ui.shorter.text:SetText(resizing and "< Short" or "Shorter")
         ui.longer.text:SetText(resizing and "Long >" or "Longer")
     end
@@ -808,10 +842,12 @@ end
 
 -- true: the press was ours
 local function padButton(name)
-    if name == "PADBACK" and resizable(selected) and not pick then
+    if name == "PADBACK" and (resizable(selected) or scalable(selected)) and not pick then
         resizing = not resizing
         paintActions()
-    elseif resizing and (name == "PADDLEFT" or name == "PADDRIGHT") and not pick then
+    elseif resizing and scalable(selected) and (name == "PADDUP" or name == "PADDDOWN") and not pick then
+        rescale(selected, name == "PADDUP" and 1 or -1)
+    elseif resizing and resizable(selected) and (name == "PADDLEFT" or name == "PADDRIGHT") and not pick then
         resize(name == "PADDLEFT" and -1 or 1)
     elseif STEPS[name] then
         if pick then cycle((name == "PADDUP" or name == "PADDLEFT") and -1 or 1) return true end
@@ -840,6 +876,9 @@ local function keyboard(name)
     elseif name == "ENTER" and pick then applyPick(pick.over)
     elseif STEPS[name] then
         if not step(name, IsShiftKeyDown()) then return false end
+    elseif (name == "MINUS" or name == "EQUALS") and scalable(selected)
+        and (IsControlKeyDown and IsControlKeyDown() or not resizable(selected)) then
+        rescale(selected, name == "MINUS" and -1 or 1)
     elseif (name == "MINUS" or name == "EQUALS") and resizable(selected) then resize(name == "MINUS" and -1 or 1)
     elseif name == "TAB" then cycle(IsShiftKeyDown() and -1 or 1)
     else return false end
@@ -965,6 +1004,23 @@ local function build()
     ui.hint = label(extra, 10, "dim")
     ui.hint:SetPoint("BOTTOM", 0, 8)
 
+    -- the chosen block's size, under X and Y; only for a block that can be scaled
+    ui.smaller = button(bar, "Smaller", 100, function() rescale(selected, -1) end)
+    ui.bigger = button(bar, "Bigger", 100, function() rescale(selected, 1) end)
+    ui.size = label(bar, 12)
+    ui.size:SetPoint("TOP", 0, -69)
+    ui.smaller:SetPoint("TOP", -110, -61)
+    ui.bigger:SetPoint("TOP", 110, -61)
+    ui.sizeRow = function()
+        layout()
+        local ok, now
+        if scalable(selected) then ok, now = try(selected.scale.get) end
+        ui.smaller:SetShown(scalable(selected))
+        ui.bigger:SetShown(scalable(selected))
+        ui.size:SetShown(scalable(selected))
+        if ok and now then ui.size:SetText(("Size %d%%"):format(round(now * 100))) end
+    end
+
     bar:SetScript("OnKeyDown", function(self, name) propagate(self, not keyboard(name)) end)
     bar:SetScript("OnGamePadButtonDown", function(self, name) propagate(self, not padButton(name)) end)
     bar:SetScript("OnGamePadButtonUp", function(self, name)
@@ -1005,7 +1061,7 @@ end
 
 local function take(entry)
     local was = {}
-    for _, side in ipairs({ "width", "height" }) do
+    for _, side in ipairs({ "scale", "width", "height" }) do
         if entry[side] then was[side] = select(2, try(entry[side].get)) end
     end
     local ok, x, y = try(entry.snapshot or entry.load)
@@ -1083,7 +1139,7 @@ function E.Close()
 end
 
 local function restoreSize(entry, was)
-    for _, side in ipairs({ "width", "height" }) do
+    for _, side in ipairs({ "scale", "width", "height" }) do
         if was[side] and entry[side] and entry[side].get() ~= was[side] then entry[side].set(was[side]) end
     end
 end

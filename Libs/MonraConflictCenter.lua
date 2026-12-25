@@ -84,6 +84,9 @@ local STRINGS = {
         f_tracker = "Quest tracker",
         f_bags = "Bag window",
         f_groupfinder = "Group finder",
+        f_buffs = "Buffs",
+        seen = "%s also takes this part of the game's screen over. Turning it off stops everything else it does too.",
+        f_auctions = "Auction house",
     },
     deDE = {
         title = "Wer macht was",
@@ -119,6 +122,9 @@ local STRINGS = {
         f_tracker = "Questtracker",
         f_bags = "Taschenfenster",
         f_groupfinder = "Gruppensuche",
+        f_buffs = "Buffs",
+        seen = "%s übernimmt diesen Teil der Spieloberfläche ebenfalls. Abschalten beendet auch alles andere, was es tut.",
+        f_auctions = "Auktionshaus",
     },
     frFR = {
         title = "Qui fait quoi",
@@ -154,6 +160,9 @@ local STRINGS = {
         f_tracker = "Suivi des quêtes",
         f_bags = "Fenêtre des sacs",
         f_groupfinder = "Recherche de groupe",
+        f_buffs = "Améliorations",
+        seen = "%s remplace aussi cette partie de l'interface du jeu. Le désactiver arrête aussi tout le reste.",
+        f_auctions = "Hôtel des ventes",
     },
     esES = {
         title = "Quién hace qué",
@@ -189,6 +198,9 @@ local STRINGS = {
         f_tracker = "Seguimiento de misiones",
         f_bags = "Ventana de bolsas",
         f_groupfinder = "Buscador de grupo",
+        f_buffs = "Beneficios",
+        seen = "%s también ocupa esta parte de la pantalla del juego. Desactivarlo detiene además todo lo demás que hace.",
+        f_auctions = "Casa de subastas",
     },
     itIT = {
         title = "Chi fa cosa",
@@ -224,6 +236,9 @@ local STRINGS = {
         f_tracker = "Tracciamento missioni",
         f_bags = "Finestra delle borse",
         f_groupfinder = "Ricerca gruppi",
+        f_buffs = "Benefici",
+        seen = "%s occupa anch'esso questa parte dello schermo di gioco. Disattivarlo ferma anche tutto il resto.",
+        f_auctions = "Casa d'aste",
     },
     ptBR = {
         title = "Quem faz o quê",
@@ -259,6 +274,9 @@ local STRINGS = {
         f_tracker = "Rastreador de missões",
         f_bags = "Janela de bolsas",
         f_groupfinder = "Localizador de grupos",
+        f_buffs = "Bônus",
+        seen = "%s também assume esta parte da tela do jogo. Desativá-lo para tudo o mais que ele faz.",
+        f_auctions = "Casa de leilões",
     },
     ruRU = {
         title = "Кто что делает",
@@ -294,6 +312,9 @@ local STRINGS = {
         f_tracker = "Отслеживание заданий",
         f_bags = "Окно сумок",
         f_groupfinder = "Поиск группы",
+        f_buffs = "Баффы",
+        seen = "%s тоже заменяет эту часть интерфейса игры. Отключение прекратит и всё остальное, что он делает.",
+        f_auctions = "Аукцион",
     },
     koKR = {
         title = "누가 무엇을 하나",
@@ -329,6 +350,9 @@ local STRINGS = {
         f_tracker = "퀘스트 추적기",
         f_bags = "가방 창",
         f_groupfinder = "파티 찾기",
+        f_buffs = "버프",
+        seen = "%s도 게임 화면의 이 부분을 대신합니다. 끄면 다른 기능도 모두 멈춥니다.",
+        f_auctions = "경매장",
     },
     zhCN = {
         title = "谁来做什么",
@@ -364,6 +388,9 @@ local STRINGS = {
         f_tracker = "任务追踪",
         f_bags = "背包窗口",
         f_groupfinder = "队伍查找器",
+        f_buffs = "增益效果",
+        seen = "%s 也接管了游戏界面的这一部分。关闭它会让它的其他功能一并停止。",
+        f_auctions = "拍卖行",
     },
     zhTW = {
         title = "誰來做什麼",
@@ -399,6 +426,9 @@ local STRINGS = {
         f_tracker = "任務追蹤",
         f_bags = "背包視窗",
         f_groupfinder = "隊伍搜尋器",
+        f_buffs = "增益效果",
+        seen = "%s 也接管了遊戲介面的這一部分。關閉它會讓它的其他功能一併停止。",
+        f_auctions = "拍賣場",
     },
     plPL = {
         title = "Kto co robi",
@@ -434,6 +464,9 @@ local STRINGS = {
         f_tracker = "Tracker questów",
         f_bags = "Okno torby",
         f_groupfinder = "Wyszukiwarka grup",
+        f_buffs = "Buffy",
+        seen = "%s też przejmuje tę część ekranu gry. Wyłączenie zatrzyma też wszystko inne, co robi.",
+        f_auctions = "Dom aukcyjny",
     },
 }
 STRINGS.esMX = STRINGS.esES
@@ -642,7 +675,8 @@ end
 
 local MODULE_PAIRS = {
     { id = "nameplates", label = "f_nameplates", module = "EllesmereUINameplates",
-        rivals = { "Plater", "Kui_Nameplates", "TidyPlates_ThreatPlates", "ThreatPlates", "NeatPlates", "TidyPlates" } },
+        rivals = { "Plater", "Platynator", "Kui_Nameplates", "TidyPlates_ThreatPlates", "ThreatPlates", "NeatPlates",
+            "TidyPlates" } },
     { id = "meters", label = "f_meters", module = "EllesmereUIDamageMeters", rivals = { "Details", "Skada", "Recount" } },
     { id = "unitframes", label = "f_unitframes", module = "EllesmereUIUnitFrames",
         rivals = { "ShadowedUnitFrames", "PitBull4", "Stuf", "UnhaltedUnitFrames" } },
@@ -654,7 +688,10 @@ local MODULE_PAIRS = {
     { id = "tracker", label = "f_tracker", module = "EllesmereUIQuestTracker", rivals = { "!KalielsTracker" } },
     { id = "bags", label = "f_bags", module = "EllesmereUIBags",
         rivals = { "Bagnon", "Baganator", "AdiBags", "ArkInventory", "BetterBags", "Combuctor", "Sorted" } },
-    { id = "groupfinder", label = "f_groupfinder", module = "EllesmereUIGroupFinder", rivals = { "PremadeGroupsFilter" } },
+    -- (the filter works inside the game's window, LFGForever has its own: not two of one thing)
+    { id = "groupfinder", label = "f_groupfinder", module = "EllesmereUIGroupFinder",
+        rivals = { "PremadeGroupsFilter", "LFGForever" }, apart = true },
+    { id = "auctions", label = "f_auctions", rivals = { "Auctionator", "AuctionMaster" } },
 }
 C.MODULE_PAIRS = MODULE_PAIRS
 
@@ -679,18 +716,33 @@ local function PairAsked()
     return store.pairsAsked
 end
 
+-- One question: `keep` is the "us" side of the row, `other` the "them" side; the one not picked is turned off.
+local function PairRow(id, label, keep, other, us, third)
+    local pick = C.pairPick[id]
+    return { id = id, label = T(label), us = us, them = ShortName(other), usName = ShortName(keep), choice = pick,
+        asked = PairAsked()[id] == true, note = pick == nil and T("bothRun") or nil, offFolder = other,
+        ourFolder = keep, third = third }
+end
+
 local function PairRows()
     local rows = {}
     for _, pair in ipairs(MODULE_PAIRS) do
-        if AddonLoaded(pair.module) then
-            for _, rival in ipairs(pair.rivals) do
-                if AddonLoaded(rival) then
-                    local id = pair.id .. ":" .. rival
-                    -- the button says "EllesmereUI" (the row names the job), the notes the module's full name
-                    local pick = C.pairPick[id]
-                    rows[#rows + 1] = { id = id, label = T(pair.label), us = "EllesmereUI", them = ShortName(rival),
-                        usName = ShortName(pair.module), choice = pick, asked = PairAsked()[id] == true,
-                        note = pick == nil and T("bothRun") or nil, offFolder = rival, ourFolder = pair.module }
+        local loaded = {}
+        for _, rival in ipairs(pair.rivals) do
+            if AddonLoaded(rival) then loaded[#loaded + 1] = rival end
+        end
+        if pair.module and AddonLoaded(pair.module) then
+            for _, rival in ipairs(loaded) do
+                -- the button says "EllesmereUI" (the row names the job), the notes the module's full name
+                rows[#rows + 1] = PairRow(pair.id .. ":" .. rival, pair.label, pair.module, rival, "EllesmereUI")
+            end
+        end
+        -- and two of the others with each other, with or without EllesmereUI
+        if not pair.apart then
+            for i = 1, #loaded do
+                for j = i + 1, #loaded do
+                    rows[#rows + 1] = PairRow(pair.id .. ":" .. loaded[i] .. "+" .. loaded[j], pair.label, loaded[i],
+                        loaded[j], ShortName(loaded[i]), true)
                 end
             end
         end
@@ -699,8 +751,59 @@ local function PairRows()
 end
 
 C:Register({
-    folder = "~Modules", title = "EllesmereUI",
+    folder = "~Modules", title = "Addons",
     Rows = PairRows,
+    Choose = function(id, choice) C.pairPick[id] = choice end,
+    MarkAsked = function(id) PairAsked()[id] = true end,
+})
+
+---------------------------------------------------------------------------
+-- Addons nobody listed (MonraDetect): two that took the same part of the game's screen. Only what no other row
+-- already speaks of, and never decided without the player.
+---------------------------------------------------------------------------
+
+local function Monra(folder) return folder:find("^Monra") ~= nil end
+
+local function DetectedRows()
+    local detect = _G.MonraDetect
+    if not detect then return {} end
+    local listed = {}
+    for _, p in ipairs(C.providers) do
+        if p.folder ~= "~Detected" then
+            for _, r in ipairs(SafeRows(p)) do
+                if r.folder then listed[r.folder] = true end
+                if r.offFolder then listed[r.offFolder] = true end
+            end
+        end
+    end
+    local rows, owners = {}, detect.Owners()
+    for _, job in ipairs({ "unitframes", "raidframes", "actionbars", "buffs", "minimap", "tracker", "bags" }) do
+        local ours, others = nil, {}
+        for _, folder in ipairs(owners[job] or {}) do
+            if Monra(folder) or folder == "QuestTrackerPro" then
+                ours = ours or folder
+            elseif AddonLoaded(folder) then
+                others[#others + 1] = folder
+            end
+        end
+        local function ask(keep, other)
+            if listed[other] or listed[keep] then return end
+            local us = Monra(keep) and "Monra UI" or ShortName(keep)
+            local row = PairRow("seen:" .. job .. ":" .. keep .. "+" .. other, "f_" .. job, keep, other, us, true)
+            if row.choice == nil then row.note = string.format(T("seen"), ShortName(other)) end
+            rows[#rows + 1] = row
+        end
+        for i, other in ipairs(others) do
+            if ours then ask(ours, other) end
+            for j = i + 1, #others do ask(other, others[j]) end
+        end
+    end
+    return rows
+end
+
+C:Register({
+    folder = "~Detected", title = "Addons",
+    Rows = DetectedRows,
     Choose = function(id, choice) C.pairPick[id] = choice end,
     MarkAsked = function(id) PairAsked()[id] = true end,
 })
@@ -1453,7 +1556,9 @@ function C:Refresh(keep)
         end)
         local w = c.folder and whole[c.folder]
         local onAll
-        if #c.items >= 2 and c.notUs > 0 then
+        local third = false
+        for _, item in ipairs(c.items) do third = third or item.row.third end
+        if #c.items >= 2 and c.notUs > 0 and not third then
             local items = c.items
             onAll = function() self:ChooseAllOurs(items) end
         end

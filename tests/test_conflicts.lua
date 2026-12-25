@@ -266,3 +266,43 @@ pad = false
 center:Recheck()
 check("mouse: the window opens", opened, 1)
 center.providers, center.Open, MonraGamepad, DEFAULT_CHAT_FRAME = kept.providers, kept.open, kept.pad, kept.frame
+
+-- two addons of others doing one job are asked about too; one of them off ends the question
+local kept, on = C_AddOns, { Plater = true, Platynator = true, PremadeGroupsFilter = true, LFGForever = true }
+C_AddOns = { IsAddOnLoaded = function(folder) return on[folder] == true end }
+local function pairIds()
+    local ids = {}
+    for _, p in ipairs(center.providers) do
+        if p.folder == "~Modules" then
+            for _, row in ipairs(p.Rows()) do ids[#ids + 1] = row.id end
+        end
+    end
+    return table.concat(ids, " ")
+end
+check("pairs: between two others", pairIds(), "nameplates:Plater+Platynator")
+on.EllesmereUINameplates = true
+check("pairs: and each against the module", pairIds(),
+    "nameplates:Plater nameplates:Platynator nameplates:Plater+Platynator")
+on = { Auctionator = true, AuctionMaster = true }
+check("pairs: auction addons", pairIds(), "auctions:Auctionator+AuctionMaster")
+C_AddOns = kept
+
+-- addons nobody listed: found by who took the game's frame, asked about, never twice
+dofile("Libs/MonraDetect.lua")
+local D = MonraDetect
+check("detect: caller", D.Caller('[Interface/AddOns/MonraLibraries/Libs/MonraDetect.lua]:1: x\n[C]: ?\n'
+    .. '[Interface/AddOns/SomeFrames/a.lua]:2: in main chunk'), "SomeFrames")
+check("detect: the game's own", D.Caller("Interface/AddOns/Blizzard_EditMode/a.lua:2: x"), nil)
+check("detect: our shared code", D.Caller("Interface/AddOns/MonraUI/Style.lua:2: x\n"
+    .. "Interface/AddOns/MonraUIUnitFrames/UnitFrames.lua:3: y"), "MonraUIUnitFrames")
+local owners = D.Owners
+D.Owners = function() return { unitframes = { "MonraUIUnitFrames", "SomeFrames" }, buffs = { "Plater" } } end
+kept = C_AddOns
+C_AddOns = { IsAddOnLoaded = function() return true end }
+local detected
+for _, p in ipairs(center.providers) do
+    if p.folder == "~Detected" then detected = p end
+end
+local rows = detected.Rows()
+check("detect: asked about the unknown one", #rows == 1 and rows[1].offFolder .. " " .. rows[1].us, "SomeFrames Monra UI")
+D.Owners, C_AddOns = owners, kept

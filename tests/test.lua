@@ -184,7 +184,7 @@ for _, id in ipairs({ "monra", "dark", "midnight", "slate", "minimal", "classic"
     MonraHub:Refresh()
     check("saved", saved.on, true)
     check("told", told, 1)
-    check("search", #MonraHub:Find("size"), 2) -- the addon's and the shared window size
+    check("search", #MonraHub:Find("size"), 3) -- the addon's, the shared window size, and Edit UI ("resize")
     MonraHub.frame.results.buttons = {}
     MonraHub:ShowResults("si")
     check("the typed letters are coloured", MonraHub.frame.results.buttons[1].result.label, "Size")
