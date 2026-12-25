@@ -32,6 +32,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Glow tests failed" }
     lua tests/test_keyboard.lua
     if ($LASTEXITCODE -ne 0) { throw "Keyboard tests failed" }
+    lua tests/test_perf.lua
+    if ($LASTEXITCODE -ne 0) { throw "Perf tests failed" }
 } finally {
     Pop-Location
 }

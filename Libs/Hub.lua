@@ -3,7 +3,7 @@
 -- happened last), and behind "All settings" its pages as tabs with a help panel beside them. A controller walks the
 -- same window and gets its buttons drawn on it. An addon fills its pages with MonraHub:Register (see
 -- HubSettings.lua); one that did not (an older version) gets its description and a button to its own settings.
-local NAME, DESCRIPTION = "Monra Addons", "Settings of all Monra addons"
+local NAME = "Monra Addons"
 
 local ADDONS = {
     { folder = "QuestTrackerPro", quick = { "QTP_ENABLED", "QTP_AUTOACCEPT", "QTP_AUTOTURNIN" }, title = "Quest Buddy", section = "Gameplay", slash = "QUESTTRACKERPRO", arg = "",
@@ -246,17 +246,6 @@ function Hub:Model(folder)
         self.models[folder] = api
     end
     return self.models[folder]
-end
-
-local function tooltip(widget, title, body)
-    if not body or body == "" then return end
-    widget:HookScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(title, STYLE.accent[1], STYLE.accent[2], STYLE.accent[3])
-        GameTooltip:AddLine(body, 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    widget:HookScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
 -- what a line of a page does, in the panel beside the page (a page without one: the game's tooltip)

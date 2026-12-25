@@ -261,12 +261,11 @@ local function offer(light, ability, name, now)
     if now.casting and ability.interrupt and ready(name, "target") then
         local layer = near(ability, add, COLOURS.interrupt)
         -- a cast that cannot be interrupted takes its light away, whether or not we are told
-        if not layer then
-            -- out of reach
-        elseif secret(now.locked) then
+        -- no layer: out of reach
+        if layer and secret(now.locked) then
             -- on the inner region: the outer one may already carry a secret range
             if layer.inner.SetAlphaFromBoolean then layer.inner:SetAlphaFromBoolean(now.locked, 0, 1) end
-        elseif now.locked then
+        elseif layer and now.locked then
             layer:SetAlpha(0)
         end
     end

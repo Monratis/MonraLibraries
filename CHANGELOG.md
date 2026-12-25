@@ -164,3 +164,7 @@
 - War Stomp and melee interrupts and stuns light up only when a swing reaches the target: a character standing at range is no longer told to use them.
 - Melee interrupts stay dark out of reach even when the game hides whether the cast can be stopped.
 - "Who does what" and the login notice list conflicts that cover several features again (Quest Buddy).
+
+## 1.4.1.25
+
+- A shared profiler for the Monra addons (time, garbage and long frames), used by Quest Buddy's /qb perf.

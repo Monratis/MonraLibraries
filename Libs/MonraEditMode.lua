@@ -135,10 +135,6 @@ local function anchors()
     return MonraLibrariesCharDB.anchors
 end
 
-local function sign(n)
-    return n < 0 and -1 or 1
-end
-
 -- which of the block's points stays put when its size changes: -1 left / bottom, 0 middle, 1 right / top
 local function fixed(entry)
     local anchor = entry.anchor or ""
