@@ -11,6 +11,12 @@
 - "Who does what" has a new look: one card per other addon, "Ours for all", and a button that turns the whole addon off (or back on).
 - For ElvUI, GW2 UI and Tukui, picking ours now switches their matching module off and picking theirs gives it back (after a reload).
 
+## 1.4.1.21
+
+- Fixed a Lua error ("attempt to compare a secret number value") when pressing a button in an addon's settings.
+- Removed two likely causes of "MonraLibraries has been blocked from an action" when pressing Esc; the reload question is now a window of our own.
+- Lua errors and blocked actions of all Monra addons now open a window with the text ready to copy (/mlib errors).
+
 ## 1.4.1.17
 
 - Theme colours painted again and again no longer make new memory each time.

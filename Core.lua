@@ -1,4 +1,4 @@
--- Monra - Libraries: /mlib auctionator on|off (whether scans made by Monra addons are written to Auctionator), /mlib hub opens Monra Addons, /mlib wheel on|off puts the Monra addons on the controller's Start menu, /mlib says which auction house data is in use, /mlib <item link> what the item costs there.
+-- Monra - Libraries: /mlib errors shows its Lua errors to copy, /mlib auctionator on|off (whether scans made by Monra addons are written to Auctionator), /mlib hub opens Monra Addons, /mlib wheel on|off puts the Monra addons on the controller's Start menu, /mlib says which auction house data is in use, /mlib <item link> what the item costs there.
 local function money(copper)
     return ("%dg %ds %dc"):format(math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100)
 end
@@ -15,6 +15,7 @@ BINDING_NAME_MONRAKEYBOARD_TOGGLE = "On-screen chat keyboard"
 SLASH_MONRALIBRARIES1 = "/mlib"
 SlashCmdList.MONRALIBRARIES = function(message)
     if message == "hub" then return MonraHub:Toggle() end
+    if message == "errors" then return MonraErrors.Show(true) end
     if message == "edit" then return MonraEditMode.Toggle() end
     local size = message and message:match("^size%s+(%S+)")
     if size then

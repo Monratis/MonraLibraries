@@ -1,0 +1,188 @@
+-- Lua errors and blocked actions of all the Monra addons, in a window with the text selected for Ctrl+C (/mlib errors).
+-- Loaded first, so errors raised while the other files load are caught too. No StaticPopup: see Hub.lua.
+local ADDON = "MonraLibraries"
+local TITLE = "Monra addons - Lua errors"
+-- ours besides the Monra* folders; their modules (QuestTrackerPro_Nav_EK) count too
+local OTHERS = { QuestTrackerPro = true, WhoWonThat = true, PrivateFriendsList = true }
+local errors, byKey = {}, {}
+local win
+
+MonraErrors = {}
+
+local function ours(folder)
+    folder = tostring(folder)
+    return folder:find("^Monra") ~= nil or OTHERS[folder:match("^[^_]+")] == true
+end
+
+-- the addon a message or stack line points into: ours if any does, else nil and whether another's was named
+local function addonIn(text)
+    local named = false
+    for folder in text:gmatch("AddOns[/\\]([^/\\:]+)") do
+        if ours(folder) then return folder end
+        named = true
+    end
+    return nil, named
+end
+
+function MonraErrors.Text()
+    local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    local version = meta and meta(ADDON, "Version") or "?"
+    local build, toc = "?", "?"
+    if GetBuildInfo then
+        local _, b, _, t = GetBuildInfo()
+        build, toc = b, t
+    end
+    local out = { ("Monra - Libraries %s - client %s (%s)"):format(tostring(version), tostring(build), tostring(toc)) }
+    for _, e in ipairs(errors) do
+        out[#out + 1] = ""
+        out[#out + 1] = ("[%dx] %s"):format(e.count, e.msg)
+        if e.stack ~= "" then out[#out + 1] = e.stack end
+    end
+    if #errors == 0 then out[#out + 1] = "\nNo errors." end
+    return table.concat(out, "\n")
+end
+
+local function refresh()
+    win.text = MonraErrors.Text()
+    win.edit:SetText(win.text)
+end
+
+local function makeWindow()
+    local w = CreateFrame("Frame", "MonraLibrariesErrors", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    w:SetSize(560, 320)
+    w:SetPoint("CENTER")
+    w:SetFrameStrata("DIALOG")
+    w:SetClampedToScreen(true)
+    w:SetMovable(true)
+    w:EnableMouse(true)
+    w:RegisterForDrag("LeftButton")
+    w:SetScript("OnDragStart", w.StartMoving)
+    w:SetScript("OnDragStop", w.StopMovingOrSizing)
+    if MonraScale then MonraScale.Register(w, { fit = true }) end
+    if w.SetBackdrop then
+        w:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        w:SetBackdropColor(0.05, 0.05, 0.07, 0.96)
+        w:SetBackdropBorderColor(0.85, 0.3, 0.3, 1)
+    end
+    if type(UISpecialFrames) == "table" then tinsert(UISpecialFrames, "MonraLibrariesErrors") end
+    local title = w:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", 10, -9)
+    title:SetText(TITLE)
+    local hint = w:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hint:SetPoint("LEFT", title, "RIGHT", 10, 0)
+    hint:SetText("Ctrl+A, then Ctrl+C to copy")
+    local close = CreateFrame("Button", nil, w, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", 2, 2)
+    local clear = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
+    clear:SetSize(80, 22)
+    clear:SetPoint("BOTTOMRIGHT", -10, 8)
+    clear:SetText("Clear")
+    local scroll = CreateFrame("ScrollFrame", nil, w, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 10, -30)
+    scroll:SetPoint("BOTTOMRIGHT", -30, 36)
+    local edit = CreateFrame("EditBox", nil, scroll)
+    edit:SetMultiLine(true)
+    edit:SetAutoFocus(false)
+    edit:SetFontObject(ChatFontNormal)
+    edit:SetWidth(510)
+    edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() w:Hide() end)
+    -- read only: typing puts the report back (selecting and copying still work)
+    edit:SetScript("OnTextChanged", function(self, userInput)
+        if userInput then self:SetText(w.text or "") end
+    end)
+    scroll:SetScrollChild(edit)
+    w.edit = edit
+    clear:SetScript("OnClick", function()
+        errors, byKey = {}, {}
+        refresh()
+    end)
+    w:Hide()
+    win = w -- only once fully built, so a failure part-way tries again next time
+end
+
+-- focus: asked for by the player. A window that opens by itself must not take the keyboard from the game.
+function MonraErrors.Show(focus)
+    if not win then pcall(makeWindow) end
+    if not win then return end
+    refresh()
+    win:Show()
+    if focus then
+        win.edit:SetFocus()
+        win.edit:HighlightText()
+    end
+end
+
+-- in a fight nothing pops up: the window waits for its end
+local waiting
+local function open()
+    if InCombatLockdown and InCombatLockdown() then
+        waiting = true
+    else
+        MonraErrors.Show()
+    end
+end
+
+-- one entry per message (repeats are counted); the window opens on each new one
+local function report(msg, stack)
+    local e = byKey[msg]
+    if e then
+        e.count = e.count + 1
+        -- not under the fingers of a player who is copying
+        if win and win:IsShown() and not win.edit:HasFocus() then refresh() end
+        return
+    end
+    if #errors >= 30 then return end
+    e = { msg = msg, stack = stack or "", count = 1 }
+    byKey[msg] = e
+    errors[#errors + 1] = e
+    print("|cffff5050Monra: Lua error|r " .. msg .. "  |cff8f949e(/mlib errors)|r")
+    open()
+end
+
+-- never raises: it runs inside the error handler
+function MonraErrors.Report(msg, stack)
+    pcall(report, tostring(msg), stack)
+end
+
+-- chained in front of the handler that was there, which still runs. It sees every error in the game, so one that
+-- names another addon's file is skipped at once and the stack of the rest is read at most 5 times a second.
+if geterrorhandler and seterrorhandler then
+    local previous = geterrorhandler()
+    local budget, budgetAt = 0, -1
+    seterrorhandler(function(msg, ...)
+        pcall(function()
+            local text = tostring(msg)
+            local folder, named = addonIn(text)
+            if folder then
+                MonraErrors.Report(text, debugstack and debugstack(4, 20, 0))
+                return
+            end
+            if named or not debugstack then return end
+            local now = GetTime and GetTime() or 0
+            if now - budgetAt >= 1 then budget, budgetAt = 5, now end
+            if budget <= 0 then return end
+            budget = budget - 1
+            local stack = debugstack(4, 20, 0) or ""
+            if addonIn(stack) then MonraErrors.Report(text, stack) end
+        end)
+        if previous then return previous(msg, ...) end
+    end)
+end
+
+-- "<addon> has been blocked from an action": the game's popup does not name the action, this does
+if CreateFrame then
+    local events = CreateFrame("Frame")
+    events:RegisterEvent("ADDON_ACTION_BLOCKED")
+    events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+    events:RegisterEvent("PLAYER_REGEN_ENABLED")
+    events:SetScript("OnEvent", function(_, event, addon, action)
+        if event == "PLAYER_REGEN_ENABLED" then
+            if waiting then
+                waiting = nil
+                MonraErrors.Show()
+            end
+        elseif ours(addon) then
+            MonraErrors.Report(event .. " (" .. addon .. "): " .. tostring(action), debugstack and debugstack(2, 20, 0))
+        end
+    end)
+end

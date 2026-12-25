@@ -3,13 +3,14 @@
 ## Category: Monra Addons
 ## Notes: Shared framework for Monra addons: one hub in the Esc menu and auction house prices updated twice a day. /mlib
 ## Author: Monratis
-## Version: 1.4.1.20
+## Version: 1.4.1.21
 ## SavedVariables: MonraLibrariesDB
 ## SavedVariablesPerCharacter: MonraLibrariesCharDB
 ## X-Curse-Project-ID: 1889334
 ## IconTexture: Interface/AddOns/MonraLibraries/icon.tga
 ## X-License: MIT
 
+Libs\MonraErrors.lua
 Libs\Themes\monra.lua
 Libs\Themes\dark.lua
 Libs\Themes\midnight.lua

@@ -45,6 +45,33 @@ now = now + 15 * 86400
 check("too old", lib.Price(123), nil)
 SlashCmdList.MONRALIBRARIES("")
 
+-- the error window: only errors of our addons are kept, and the handler that was there still runs
+do
+    local passed, handler = 0, function() end
+    geterrorhandler = function() return function() passed = passed + 1 end end
+    seterrorhandler = function(fn) handler = fn end
+    local shown = 0
+    dofile("Libs/MonraErrors.lua")
+    MonraErrors.Show = function() shown = shown + 1 end
+    local say = print
+    print = function() end
+    handler("Interface/AddOns/MonraLibraries/Libs/Hub.lua:1: boom")
+    handler("Interface/AddOns/MonraLibraries/Libs/Hub.lua:1: boom")
+    handler("Interface/AddOns/Other/x.lua:1: not ours")
+    handler("Interface/AddOns/WhoWonThat/src/a.lua:1: wwt")
+    handler("Interface/AddOns/QuestTrackerPro_Nav_EK/a.lua:1: nav")
+    handler("Interface/AddOns/MonraUIBags/a.lua:1: bags")
+    print = say
+    for _, word in ipairs({ "wwt", "nav", "bags" }) do
+        check("our addon's error kept: " .. word, MonraErrors.Text():find(word, 1, true) ~= nil, true)
+    end
+    check("own error counted", MonraErrors.Text():find("[2x]", 1, true) ~= nil, true)
+    check("another addon's error left out", MonraErrors.Text():find("not ours", 1, true), nil)
+    check("window opened once per new error", shown, 4)
+    check("the previous handler still runs", passed, 6)
+    geterrorhandler, seterrorhandler = nil, nil
+end
+
 -- the hub: builds, opens an addon's settings, and adds its height to the Esc menu once per layout
 do
     local function widget()
@@ -114,6 +141,17 @@ for _, id in ipairs({ "monra", "dark", "midnight", "slate", "minimal", "classic"
     MonraHub:OpenAddon(2)
     check("settings asked", asked, "options")
     check("hub closed", MonraHub.frame.shown, false)
+
+    -- another frame with a secret size (comparing one is an error in the game): the button's action still runs
+    local hidden = setmetatable({}, { __lt = function() error("compared a secret") end })
+    local odd = widget()
+    odd.GetWidth, odd.GetHeight = function() return hidden end, function() return hidden end
+    UIParent.GetChildren = function() return odd end
+    issecretvalue = function(v) return rawequal(v, hidden) end
+    local ran = false
+    check("secret sizes are skipped", (pcall(MonraHub.Run, MonraHub, function() ran = true end)), true)
+    check("and the action runs", ran, true)
+    UIParent.GetChildren, issecretvalue = nil, nil
 
     -- an addon that registers its settings gets them drawn, and they write its saved table
     local saved, told, canvas = { on = false, size = 3 }, 0, widget()

@@ -1513,10 +1513,17 @@ function Hub:ShowResults(query)
     list:SetShown(#(query or "") >= 2)
 end
 
+-- other addons' frames can answer with secret values, which may not be compared or tested
+local function plain(value)
+    if issecretvalue and issecretvalue(value) then return nil end
+    return value
+end
+
 local function bigWindows()
     local shown = {}
     for _, child in ipairs({ UIParent:GetChildren() }) do
-        if child ~= Hub.frame and not (child.IsForbidden and child:IsForbidden()) and child:IsShown() and (child:GetWidth() or 0) > 200 and (child:GetHeight() or 0) > 150 then
+        if child ~= Hub.frame and not (child.IsForbidden and child:IsForbidden()) and plain(child:IsShown())
+            and (plain(child:GetWidth()) or 0) > 200 and (plain(child:GetHeight()) or 0) > 150 then
             shown[child] = true
         end
     end
@@ -1527,7 +1534,7 @@ function Hub:Run(action)
     local before = bigWindows()
     action()
     for window in pairs(bigWindows()) do
-        local strata = window:GetFrameStrata()
+        local strata = plain(window:GetFrameStrata())
         if not before[window] and strata ~= "DIALOG" and strata ~= "FULLSCREEN" and strata ~= "FULLSCREEN_DIALOG" then
             self.frame:Hide()
             self.waiting = window
@@ -1564,21 +1571,32 @@ function Hub:OpenConflicts()
 end
 
 -- Asked once, when the window is closed with a change waiting: never in the middle of switching things.
-StaticPopupDialogs = StaticPopupDialogs or {}
-StaticPopupDialogs.MONRA_RELOAD = {
-    text = "Monra Addons: reload the interface to apply your changes?",
-    button1 = "Reload",
-    button2 = "Later",
-    OnAccept = function() ReloadUI() end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-}
+-- our own window, not a StaticPopup: showing one from addon code can taint what the game's Esc key runs through
+local function reloadWindow()
+    local w = CreateFrame("Frame", "MonraReloadFrame", UIParent)
+    w:SetSize(440, 120)
+    w:SetPoint("TOP", 0, -160)
+    w:SetFrameStrata("DIALOG")
+    w:EnableMouse(true)
+    background(w, STYLE.bg, 0.96)
+    outline(w, GOLD, 0.8)
+    local ask = text(w, "GameFontHighlight", STYLE.text)
+    ask:SetPoint("TOP", 0, -22)
+    ask:SetWidth(400)
+    ask:SetWordWrap(true)
+    ask:SetText("Monra Addons: reload the interface to apply your changes?")
+    button(w, "Reload", 180, 32, function() ReloadUI() end, true, "primary"):SetPoint("BOTTOMLEFT", 30, 18)
+    button(w, "Later", 180, 32, function() w:Hide() end, true):SetPoint("BOTTOMRIGHT", -30, 18)
+    table.insert(UISpecialFrames, "MonraReloadFrame") -- Esc is "Later"
+    w:Hide()
+    return w
+end
 
 function Hub:AskReload()
     if not self.pendingReload or self.frame:IsShown() then return end
     self.pendingReload = nil
-    if StaticPopup_Show then StaticPopup_Show("MONRA_RELOAD") end
+    self.reloadWindow = self.reloadWindow or reloadWindow()
+    self.reloadWindow:Show()
 end
 
 function Hub:NeedReload()
