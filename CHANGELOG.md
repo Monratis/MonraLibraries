@@ -17,6 +17,10 @@
 - Removed two likely causes of "MonraLibraries has been blocked from an action" when pressing Esc; the reload question is now a window of our own.
 - Lua errors and blocked actions of all Monra addons now open a window with the text ready to copy (/mlib errors).
 
+## 1.4.1.22
+
+- Monra Edit Mode: a much smaller bar. X and Y of the chosen block can be typed in (Enter puts it there); the arrow keys still move it by 1, with Shift by 10. Grid, snap, attach and size buttons are behind "More".
+
 ## 1.4.1.17
 
 - Theme colours painted again and again no longer make new memory each time.

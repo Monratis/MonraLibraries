@@ -352,16 +352,23 @@ local function readout()
     if not (ui and ui.where) then return end
     local x, y
     if selected then x, y = box(selected) end
+    for i, field in ipairs(ui.fields) do
+        local value = i == 1 and x or i == 2 and y
+        -- what is being typed is left alone
+        if not field:HasFocus() then field:SetText(value and tostring(round(value)) or "") end
+        field:SetEnabled(value and true or false)
+        field:SetAlpha(value and 1 or 0.4)
+    end
     if pick then
         local what = pick.what == "attach" and "attach to" or "take the " .. pick.what .. " of"
         ui.where:SetText(("Choose the block to %s%s"):format(what, pick.over and ": " .. pick.over.label or "."))
     elseif x then
         local a = anchors()[selected.key]
         local to = a and byKey[a.to]
-        ui.where:SetText(("%s - %s    x %d  y %d%s"):format(selected.group, selected.label, round(x), round(y),
-            to and "    attached to " .. to.label or ""))
+        ui.where:SetText(("%s - %s%s"):format(selected.group, selected.label,
+            to and ", attached to " .. to.label or ""))
     else
-        ui.where:SetText("Click a block, or choose one with the arrows of the controller's shoulder buttons.")
+        ui.where:SetText("Click a block to move it")
     end
 end
 
@@ -412,6 +419,7 @@ end
 
 local function select_(entry)
     if pick and entry then return applyPick(entry) end
+    if ui then ui.unfocus() end -- a number half typed belongs to the block that was
     if entry ~= selected and ui then ui.drop() end
     pick = nil
     selected = entry
@@ -545,7 +553,18 @@ local function groups()
     return out
 end
 
+-- the bar is small; the rest opens on request (and always with a controller, whose buttons are marked on it)
+local function layout()
+    local pad = MonraGamepad and MonraGamepad.IsGamepadStyle() or false
+    local open = pad or db().more == true
+    ui.extra:SetShown(open)
+    ui.bar:SetHeight(open and 154 or 66)
+    ui.more.text:SetText(open and "Less" or "More")
+    ui.more:SetShown(not pad)
+end
+
 local function paintButtons()
+    layout()
     ui.grid.text:SetText(option("grid") and "Grid: on" or "Grid: off")
     ui.snap.text:SetText(option("snap") and "Snap: on" or "Snap: off")
     ui.filter.text:SetText("Show: " .. (filter or "all"))
@@ -564,7 +583,7 @@ local function paintButtons()
         ui.hint:SetText(("%s %s choose a block    D-pad or left stick move it    hold %s for bigger steps"):format(
             (g("PADLSHOULDER", 18)), (g("PADRSHOULDER", 18)), (g("PADRTRIGGER", 18))))
     else
-        ui.hint:SetText("Drag a block (hold Shift: no snapping). Arrows nudge, Shift for 10. Right click: settings. Esc saves.")
+        ui.hint:SetText("Arrows move by 1, with Shift by 10. Shift + drag: no snapping. Right click: settings.")
     end
     for _, line in ipairs(ui.lines) do line:SetShown(option("grid") and line:GetNumPoints() > 0) end
 end
@@ -589,6 +608,35 @@ local function drawGrid()
         ui.lines[i]:Hide()
         ui.lines[i]:ClearAllPoints()
     end
+end
+
+-- X or Y of the chosen block: type a number, Enter puts the block there
+local function coordinate(parent, name, other)
+    local field = CreateFrame("EditBox", nil, parent)
+    field:SetSize(58, 24)
+    field:SetAutoFocus(false)
+    field:SetFont(STANDARD_TEXT_FONT, 12, "")
+    field:SetJustifyH("CENTER")
+    field:SetMaxLetters(6)
+    Theme.Text(field, STYLE.text)
+    rect(field, "BACKGROUND", "panel"):SetAllPoints()
+    for _, edge in ipairs(edges(field)) do fill(edge, "border", 1) end
+    local tag = label(field, 12, "dim")
+    tag:SetPoint("RIGHT", field, "LEFT", -5, 0)
+    tag:SetText(name)
+    field:SetScript("OnEnterPressed", function(self)
+        local value = tonumber(self:GetText())
+        self:ClearFocus()
+        if value and selected and selected.handle and selected.handle:IsShown() then
+            local x, y = box(selected)
+            move(selected, other == 2 and value or x, other == 1 and value or y, false)
+        end
+        readout()
+    end)
+    field:SetScript("OnTabPressed", function() ui.fields[other]:SetFocus() end)
+    field:SetScript("OnEscapePressed", function(self) self:ClearFocus() readout() end)
+    field:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    return field
 end
 
 local function button(parent, text, width, onClick)
@@ -815,7 +863,7 @@ local function build()
     local bar = CreateFrame("Frame", "MonraEditModeBar", sheet)
     ui.bar = bar
     bar:SetFrameStrata("TOOLTIP") -- above what a block shows as its preview, and first to hear the pad and keys
-    bar:SetSize(780, 154)
+    bar:SetSize(540, 66)
     bar:SetPoint("TOP", UIParent, "TOP", 0, -12)
     bar:EnableMouse(true)
     bar:SetMovable(true)
@@ -825,38 +873,52 @@ local function build()
     bar:SetScript("OnDragStop", bar.StopMovingOrSizing)
     rect(bar, "BACKGROUND", "bg"):SetAllPoints()
     for _, edge in ipairs(edges(bar)) do fill(edge, "trim", 1) end
-    local title = label(bar, 16, "heading")
-    title:SetPoint("TOP", 0, -10)
-    title:SetText("Monra Edit Mode")
-    ui.where = label(bar, 12)
-    ui.where:SetPoint("TOP", 0, -34)
+    ui.where = label(bar, 12, "heading")
+    ui.where:SetPoint("TOP", 0, -9)
 
-    ui.filter = button(bar, "Show: all", 190, nextFilter)
-    ui.grid = button(bar, "Grid", 90, function() toggle("grid") end)
-    ui.snap = button(bar, "Snap", 90, function() toggle("snap") end)
-    ui.reset = button(bar, "Reset block", 130, resetSelected)
-    ui.cancel = button(bar, "Cancel", 100, function() E.Cancel() end)
-    ui.save = button(bar, "Save", 100, function() E.Close() end)
-    ui.filter:SetPoint("TOPLEFT", 20, -56)
-    local previous = ui.filter
-    for _, b in ipairs({ ui.grid, ui.snap, ui.reset, ui.cancel, ui.save }) do
-        b:SetPoint("LEFT", previous, "RIGHT", 8, 0)
-        previous = b
+    ui.fields = { coordinate(bar, "X", 2), coordinate(bar, "Y", 1) }
+    ui.fields[1]:SetPoint("TOPLEFT", 30, -30)
+    ui.fields[2]:SetPoint("LEFT", ui.fields[1], "RIGHT", 28, 0)
+    ui.unfocus = function()
+        for _, field in ipairs(ui.fields) do field:ClearFocus() end
     end
-    ui.attach = button(bar, "Attach to...", 180, function(self) if not self.off then startPick("attach") end end)
-    ui.width = button(bar, "Same width as...", 180, function(self) if not self.off then startPick("width") end end)
-    ui.height = button(bar, "Same height as...", 180, function(self) if not self.off then startPick("height") end end)
-    ui.width:SetPoint("TOP", 0, -92)
-    ui.attach:SetPoint("RIGHT", ui.width, "LEFT", -8, 0)
-    ui.height:SetPoint("LEFT", ui.width, "RIGHT", 8, 0)
-    ui.shorter = button(bar, "Shorter", 100, function() resize(-1) end)
-    ui.longer = button(bar, "Longer", 100, function() resize(1) end)
+
+    ui.save = button(bar, "Save", 90, function() E.Close() end)
+    ui.cancel = button(bar, "Cancel", 90, function() E.Cancel() end)
+    ui.more = button(bar, "More", 70, function()
+        db().more = not db().more
+        paintButtons()
+    end)
+    ui.save:SetPoint("TOPRIGHT", -12, -28)
+    ui.cancel:SetPoint("RIGHT", ui.save, "LEFT", -8, 0)
+    ui.more:SetPoint("RIGHT", ui.cancel, "LEFT", -8, 0)
+
+    local extra = CreateFrame("Frame", nil, bar)
+    ui.extra = extra
+    extra:SetPoint("TOPLEFT", 0, -62)
+    extra:SetPoint("BOTTOMRIGHT")
+    ui.filter = button(extra, "Show: all", 190, nextFilter)
+    ui.grid = button(extra, "Grid", 90, function() toggle("grid") end)
+    ui.snap = button(extra, "Snap", 90, function() toggle("snap") end)
+    ui.reset = button(extra, "Reset block", 120, resetSelected)
+    ui.filter:SetPoint("TOPLEFT", 13, 0)
+    ui.grid:SetPoint("LEFT", ui.filter, "RIGHT", 8, 0)
+    ui.snap:SetPoint("LEFT", ui.grid, "RIGHT", 8, 0)
+    ui.reset:SetPoint("LEFT", ui.snap, "RIGHT", 8, 0)
+    ui.attach = button(extra, "Attach to...", 106, function(self) if not self.off then startPick("attach") end end)
+    ui.width = button(extra, "Same width as...", 126, function(self) if not self.off then startPick("width") end end)
+    ui.height = button(extra, "Same height as...", 126, function(self) if not self.off then startPick("height") end end)
+    ui.width:SetPoint("TOP", 0, -34)
+    ui.attach:SetPoint("RIGHT", ui.width, "LEFT", -6, 0)
+    ui.height:SetPoint("LEFT", ui.width, "RIGHT", 6, 0)
+    ui.shorter = button(extra, "Shorter", 76, function() resize(-1) end)
+    ui.longer = button(extra, "Longer", 76, function() resize(1) end)
     ui.shorter:SetPoint("RIGHT", ui.attach, "LEFT", -6, 0)
     ui.longer:SetPoint("LEFT", ui.height, "RIGHT", 6, 0)
     ui.shorter:Hide()
     ui.longer:Hide()
-    ui.hint = label(bar, 11, "dim")
-    ui.hint:SetPoint("BOTTOM", 0, 10)
+    ui.hint = label(extra, 10, "dim")
+    ui.hint:SetPoint("BOTTOM", 0, 8)
 
     bar:SetScript("OnKeyDown", function(self, name) propagate(self, not keyboard(name)) end)
     bar:SetScript("OnGamePadButtonDown", function(self, name) propagate(self, not padButton(name)) end)
@@ -942,6 +1004,7 @@ local function enter(how)
 end
 
 local function leave()
+    ui.unfocus()
     mode, selected, pick = nil, nil, nil
     for _, entry in ipairs(entries) do preview(entry, false) end
     ui.sheet:Hide()
