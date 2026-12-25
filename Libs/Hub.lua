@@ -55,6 +55,7 @@ MonraHub = Hub
 local WIDTH, HEIGHT = 1160, 780
 local LEFT = 32 -- where the content starts
 local BODY = 700 -- the lines of a page; the help stands beside them
+local WIDE = WIDTH - 2 * LEFT - 20 -- the most a page an addon draws itself can take (it has no help beside it)
 local HELP = WIDTH - 2 * LEFT - BODY - 24
 local ROW = 44
 local HEAD = 54 -- the title, search and close
@@ -288,6 +289,10 @@ function Hub:ShowMenu(owner, choices, current, pick)
         return
     end
     menu.owner = owner
+    if #choices == 0 then
+        menu:Hide()
+        return
+    end
     local columns = math.ceil(#choices / 14)
     local rows = math.ceil(#choices / columns)
     menu:SetSize(columns * 240 + 2, rows * 26 + 2)
@@ -803,9 +808,11 @@ function Hub:PageFrame(page)
         canvas:SetPoint("TOPLEFT")
         local height = canvas:GetHeight()
         if not height or height < 100 then height = 440 end
-        canvas:SetSize(BODY, height)
+        -- (a canvas wider than the lines keeps its width, up to the whole window)
+        local width = math.min(WIDE, math.max(BODY, canvas:GetWidth() or 0))
+        canvas:SetSize(width, height)
         canvas:Show()
-        frame:SetHeight(height)
+        frame:SetSize(width, height)
         return frame
     end
     for _, row in ipairs(page.rows) do
@@ -880,6 +887,7 @@ function Hub:ShowPage(number)
     self.pageOf[self.selected] = number
     if frame.results then frame.results:Hide() end
     local body = self:PageFrame(page)
+    frame.scroll:SetPoint("BOTTOMRIGHT", -(WIDTH - LEFT - (page.canvas and body:GetWidth() or BODY)), FOOT + 8)
     frame.scroll:SetScrollChild(body)
     frame.scroll:SetVerticalScroll(0)
     body:Show()
@@ -1530,6 +1538,9 @@ local function bigWindows()
     return shown
 end
 
+local hookedWindows = setmetatable({}, { __mode = "k" })
+local backHookedWindows = setmetatable({}, { __mode = "k" })
+
 function Hub:Run(action)
     local before = bigWindows()
     action()
@@ -1538,8 +1549,8 @@ function Hub:Run(action)
         if not before[window] and strata ~= "DIALOG" and strata ~= "FULLSCREEN" and strata ~= "FULLSCREEN_DIALOG" then
             self.frame:Hide()
             self.waiting = window
-            if not window.monraHooked then
-                window.monraHooked = true
+            if not hookedWindows[window] then
+                hookedWindows[window] = true
                 window:HookScript("OnHide", function(closed)
                     if Hub.waiting == closed then
                         Hub.waiting = nil
@@ -1559,8 +1570,8 @@ function Hub:OpenConflicts()
     local window = MonraConflictCenter.frame
     if not (window and window.HookScript) then return end
     self.fromConflicts = true
-    if window.monraBackHooked then return end
-    window.monraBackHooked = true
+    if backHookedWindows[window] then return end
+    backHookedWindows[window] = true
     window:HookScript("OnHide", function(closed)
         -- (still shown: all of the UI was hidden, not this window)
         if not Hub.fromConflicts or closed:IsShown() then return end
@@ -1568,6 +1579,10 @@ function Hub:OpenConflicts()
         -- a frame later: the Esc that closed it must not close this one too
         C_Timer.After(0, function() Hub:Open() end)
     end)
+end
+
+local function reloadUI()
+    if C_UI and C_UI.Reload then C_UI.Reload() elseif ReloadUI then ReloadUI() end
 end
 
 -- Asked once, when the window is closed with a change waiting: never in the middle of switching things.
@@ -1585,7 +1600,7 @@ local function reloadWindow()
     ask:SetWidth(400)
     ask:SetWordWrap(true)
     ask:SetText("Monra Addons: reload the interface to apply your changes?")
-    button(w, "Reload", 180, 32, function() ReloadUI() end, true, "primary"):SetPoint("BOTTOMLEFT", 30, 18)
+    button(w, "Reload", 180, 32, reloadUI, true, "primary"):SetPoint("BOTTOMLEFT", 30, 18)
     button(w, "Later", 180, 32, function() w:Hide() end, true):SetPoint("BOTTOMRIGHT", -30, 18)
     table.insert(UISpecialFrames, "MonraReloadFrame") -- Esc is "Later"
     w:Hide()
@@ -1662,10 +1677,10 @@ Hub:Register("MonraLibraries", function(api)
             list:Add("theme", "The theme's own")
             return list:GetData()
         end, "The highlight colour: your character's class, or the one the theme comes with.")
-    api.CreateSettingsButtonInitializer("Frames on screen", "Move frames", function()
+    layout:AddInitializer(api.CreateSettingsButtonInitializer("Frames on screen", "Move frames", function()
         if MonraHub.frame then MonraHub.frame:Hide() end
         MonraEditMode.Open()
-    end, "Every Monra addon's frames on one screen: drag them, or move them with the keys or a controller.")
+    end, "Every Monra addon's frames on one screen: drag them, or move them with the keys or a controller."))
     if MonraKeyboard then
         layout:AddInitializer(api.CreateSettingsButtonInitializer("Chat keyboard", "Open keyboard", function()
             if MonraHub.frame then MonraHub.frame:Hide() end
@@ -1692,8 +1707,8 @@ Hub:Register("MonraLibraries", function(api)
         function(value) db().feedAuctionator = value end),
         "Prices from a scan made by a Monra addon are also written to Auctionator's database.")
     if PlatformIsHandheld and PlatformIsHandheld() and not (MonraLibrariesDB and MonraLibrariesDB.windowScale) then
-        api.CreateSettingsButtonInitializer("Handheld screen", "Use 125%", function() MonraScale.Set(1.25) end,
-            "A small screen: everything a quarter bigger.")
+        layout:AddInitializer(api.CreateSettingsButtonInitializer("Handheld screen", "Use 125%",
+            function() MonraScale.Set(1.25) end, "A small screen: everything a quarter bigger."))
     end
 end)
 
@@ -1980,6 +1995,7 @@ function Hub:BuildGamepad(f)
                 for _, b in ipairs(menu.buttons) do
                     if b:IsShown() then count = count + 1 end
                 end
+                if count == 0 then return true end
                 local rows = math.ceil(count / math.ceil(count / 14))
                 local nextIdx = nav.GetIndex() + (dir == "RIGHT" and rows or -rows)
                 if nextIdx >= 1 and nextIdx <= count then nav.SetIndex(nextIdx) end
@@ -2149,31 +2165,33 @@ function Hub:BuildGamepad(f)
     })
     f.gamepadNav = nav
 
-    -- what has the focus changes in many ways (a mouse click, a fold, a popup): the hints are looked at again
-    local since = 0
-    padBar:SetScript("OnUpdate", function(_, elapsed)
-        since = since + elapsed
-        if since < 0.1 then return end
-        since = 0
-        syncHints()
-    end)
-
+    -- what has the focus changes in many ways (a click, a fold, a popup, a page change): update hints on events
     local linkFrom
     hooksecurefunc(Hub, "ShowLink", function()
         local scrim = Hub.linkScrim
         if not scrim.gamepadHooked then
             scrim.gamepadHooked = true
-            scrim:HookScript("OnHide", function() nav.SetIndex(linkFrom or 1) end)
+            scrim:HookScript("OnHide", function()
+                nav.SetIndex(linkFrom or 1)
+                syncHints()
+            end)
         end
         linkFrom = nav.GetIndex()
         nav.SetIndex(1)
+        syncHints()
     end)
 
     MonraGamepad.OnStyleChanged(function()
         Hub:SyncFooter()
-        if f:IsShown() then Hub:Refresh() end -- the module lines say what the pad does
+        if f:IsShown() then
+            Hub:Refresh() -- the module lines say what the pad does
+            syncHints()
+        end
     end)
-    f:HookScript("OnShow", function() Hub:SyncFooter() end)
+    f:HookScript("OnShow", function()
+        Hub:SyncFooter()
+        syncHints()
+    end)
     -- a click with the mouse, a search result or another addon opening its page: the focus follows
     hooksecurefunc(Hub, "Select", function()
         -- on lines of settings the pad starts on them; an addon's page starts on its emblem
@@ -2184,19 +2202,28 @@ function Hub:BuildGamepad(f)
             setZone("top")
             nav.SetIndex(Hub.selected)
         end
+        syncHints()
     end)
+    hooksecurefunc(Hub, "ShowPage", function() syncHints() end)
     hooksecurefunc(Hub, "ShowMenu", function(_, _, choices, current)
         local menu = openMenu()
-        if not menu then return end
+        if not menu then
+            syncHints()
+            return
+        end
         if not menu.gamepadHooked then
             menu.gamepadHooked = true
-            menu:HookScript("OnHide", function() nav.SetIndex(pageIdx) end)
+            menu:HookScript("OnHide", function()
+                nav.SetIndex(pageIdx)
+                syncHints()
+            end)
         end
         local at = 1
         for i, choice in ipairs(choices) do
             if choice.value == current then at = i end
         end
         nav.SetIndex(at)
+        syncHints()
     end)
 end
 
@@ -2469,7 +2496,7 @@ function Hub:Build()
     reset:SetPoint("LEFT", conflicts, "RIGHT", 10, 0)
     Theme.Text(reset.label, DIM, 1) -- rarely wanted
     f.reset = reset
-    f.reload = button(f, "Reload to apply", 160, 32, function() ReloadUI() end, true)
+    f.reload = button(f, "Reload to apply", 160, 32, reloadUI, true)
     f.reload:SetPoint("LEFT", reset, "RIGHT", 10, 0)
     Theme.Text(f.reload.label, STYLE.accent, 1)
     f.reload:Hide()
@@ -2480,20 +2507,23 @@ function Hub:Build()
     if MonraGamepad and MonraGamepad.AttachNav then Hub:BuildGamepad(f) end
 end
 
-function Hub:Open()
+function Hub:Open(selectIndex, selectView)
     if not self.frame then self:Build() end
     self.waiting, self.fromConflicts = nil, nil
     self:ApplyScale()
-    self:Select(self.selected, self.view)
+    self:Select(selectIndex or self.selected, selectView or self.view)
     self.frame:Show()
 end
 
 -- an addon asking for its settings (its slash command, its minimap button) gets them, not its front page
 function Hub:OpenAt(folder)
-    self:Open()
     for i, addon in ipairs(ADDONS) do
-        if addon.folder == folder then self:Select(i, "settings") end
+        if addon.folder == folder then
+            self:Open(i, "settings")
+            return true
+        end
     end
+    self:Open()
     return true
 end
 
@@ -2622,15 +2652,22 @@ function Hub:AddMenuButton(menu)
         if HideUIPanel then HideUIPanel(menu) end
         Hub:Open()
     end)
+    local baseHeight
     local function place()
         local height = menu:GetHeight()
+        if not menu.Layout then
+            if baseHeight and math.abs(height - baseHeight) < 0.5 then return end
+            baseHeight = height
+        end
         local anchor = anchorButton(menu)
         b:ClearAllPoints()
         b:SetText(TITLE)
         dress(b, anchor)
         if not anchor then -- an unknown menu: at the bottom
             b:SetPoint("TOP", menu, "TOP", 0, -(height - 14))
-            menu:SetHeight(height + 40)
+            local targetH = height + 40
+            menu:SetHeight(targetH)
+            if not menu.Layout then baseHeight = targetH end
             return
         end
         local width, tall = anchor:GetWidth(), anchor:GetHeight()
@@ -2639,14 +2676,20 @@ function Hub:AddMenuButton(menu)
         local gap = last == anchor and 12 or 4
         b:SetPoint("TOP", last, "BOTTOM", 0, -gap)
         local extra = tall + gap
-        for button in menu.buttonPool:EnumerateActive() do
-            if button.layoutIndex and button.layoutIndex > anchor.layoutIndex then
-                local point, to, toPoint, x, y = button:GetPoint(1)
-                button:ClearAllPoints()
-                button:SetPoint(point, to, toPoint, x, (y or 0) - extra)
+        if anchor.layoutIndex then
+            for button in menu.buttonPool:EnumerateActive() do
+                if button.layoutIndex and button.layoutIndex > anchor.layoutIndex then
+                    local point, to, toPoint, x, y = button:GetPoint(1)
+                    if point then
+                        button:ClearAllPoints()
+                        button:SetPoint(point, to, toPoint, x, (y or 0) - extra)
+                    end
+                end
             end
         end
-        menu:SetHeight(height + extra)
+        local targetH = height + extra
+        menu:SetHeight(targetH)
+        if not menu.Layout then baseHeight = targetH end
     end
     if menu.Layout then -- the menu sizes itself again on every layout
         hooksecurefunc(menu, "Layout", place)

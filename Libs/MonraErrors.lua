@@ -64,7 +64,13 @@ local function makeWindow()
         w:SetBackdropColor(0.05, 0.05, 0.07, 0.96)
         w:SetBackdropBorderColor(0.85, 0.3, 0.3, 1)
     end
-    if type(UISpecialFrames) == "table" then tinsert(UISpecialFrames, "MonraLibrariesErrors") end
+    if type(UISpecialFrames) == "table" then
+        local found = false
+        for _, name in ipairs(UISpecialFrames) do
+            if name == "MonraLibrariesErrors" then found = true break end
+        end
+        if not found then tinsert(UISpecialFrames, "MonraLibrariesErrors") end
+    end
     local title = w:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", 10, -9)
     title:SetText(TITLE)
@@ -114,16 +120,26 @@ end
 
 -- in a fight nothing pops up: the window waits for its end
 local waiting
-local function open()
+local function showDeferred()
     if InCombatLockdown and InCombatLockdown() then
         waiting = true
     else
         MonraErrors.Show()
     end
 end
+local function open(defer)
+    if InCombatLockdown and InCombatLockdown() then
+        waiting = true
+    elseif defer and C_Timer and C_Timer.After then
+        C_Timer.After(0, showDeferred)
+    else
+        MonraErrors.Show()
+    end
+end
 
 -- one entry per message (repeats are counted); the window opens on each new one
-local function report(msg, stack)
+local function report(msg, stack, defer)
+    msg = tostring(msg)
     local e = byKey[msg]
     if e then
         e.count = e.count + 1
@@ -136,12 +152,12 @@ local function report(msg, stack)
     byKey[msg] = e
     errors[#errors + 1] = e
     print("|cffff5050Monra: Lua error|r " .. msg .. "  |cff8f949e(/mlib errors)|r")
-    open()
+    open(defer)
 end
 
 -- never raises: it runs inside the error handler
-function MonraErrors.Report(msg, stack)
-    pcall(report, tostring(msg), stack)
+function MonraErrors.Report(msg, stack, defer)
+    pcall(report, msg, stack, defer)
 end
 
 -- chained in front of the handler that was there, which still runs. It sees every error in the game, so one that
@@ -149,22 +165,23 @@ end
 if geterrorhandler and seterrorhandler then
     local previous = geterrorhandler()
     local budget, budgetAt = 0, -1
+    local function handleError(msg)
+        local text = tostring(msg)
+        local folder, named = addonIn(text)
+        if folder then
+            MonraErrors.Report(text, debugstack and debugstack(4, 20, 0), true)
+            return
+        end
+        if named or not debugstack then return end
+        local now = GetTime and GetTime() or 0
+        if now - budgetAt >= 1 then budget, budgetAt = 5, now end
+        if budget <= 0 then return end
+        budget = budget - 1
+        local stack = debugstack(4, 20, 0) or ""
+        if addonIn(stack) then MonraErrors.Report(text, stack, true) end
+    end
     seterrorhandler(function(msg, ...)
-        pcall(function()
-            local text = tostring(msg)
-            local folder, named = addonIn(text)
-            if folder then
-                MonraErrors.Report(text, debugstack and debugstack(4, 20, 0))
-                return
-            end
-            if named or not debugstack then return end
-            local now = GetTime and GetTime() or 0
-            if now - budgetAt >= 1 then budget, budgetAt = 5, now end
-            if budget <= 0 then return end
-            budget = budget - 1
-            local stack = debugstack(4, 20, 0) or ""
-            if addonIn(stack) then MonraErrors.Report(text, stack) end
-        end)
+        pcall(handleError, msg)
         if previous then return previous(msg, ...) end
     end)
 end
@@ -181,8 +198,9 @@ if CreateFrame then
                 waiting = nil
                 MonraErrors.Show()
             end
-        elseif ours(addon) then
-            MonraErrors.Report(event .. " (" .. addon .. "): " .. tostring(action), debugstack and debugstack(2, 20, 0))
+        elseif not (issecretvalue and issecretvalue(addon)) and ours(addon) then
+            local act = (issecretvalue and issecretvalue(action)) and "<secret>" or tostring(action)
+            MonraErrors.Report(event .. " (" .. tostring(addon) .. "): " .. act, debugstack and debugstack(2, 20, 0))
         end
     end)
 end

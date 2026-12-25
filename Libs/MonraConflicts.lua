@@ -98,16 +98,25 @@ local function loaded(folder)
     return ok and yes and true or false
 end
 
-local function list(value)
-    if type(value) == "table" then return value end
-    return { value }
+local function first(value)
+    if type(value) == "table" then return value[1] end
+    return value
 end
 
 local function has(values, wanted)
-    for _, value in ipairs(list(values)) do
+    if type(values) ~= "table" then return values == wanted end
+    for _, value in ipairs(values) do
         if value == wanted then return true end
     end
     return false
+end
+
+local function eachFeature(values, fn)
+    if type(values) ~= "table" then return fn(values) end
+    for _, value in ipairs(values) do
+        local stop = fn(value)
+        if stop ~= nil then return stop end
+    end
 end
 
 local function sub(t, key)
@@ -220,15 +229,16 @@ end
 
 -- A sibling does everything this rule is about: it settles it with the other addon, we leave their settings alone.
 function Provider:Settled(rule)
-    for _, feature in ipairs(list(rule.feature)) do
+    local res = eachFeature(rule.feature, function(feature)
         if not self:SiblingOwner(feature) then return false end
-    end
-    return true
+    end)
+    return res ~= false
 end
 
 -- The rule whose outside addon does our feature instead of us now.
 function Provider:YieldRule(feature)
-    for _, rule in ipairs(self.rules) do
+    local rules = self.rulesByFeature[feature] or self.rules
+    for _, rule in ipairs(rules) do
         if has(rule.feature, feature) then
             local profile = self:Profile(rule)
             if profile and theirsOn(rule, profile) then
@@ -246,7 +256,8 @@ end
 
 -- The player picked us for the feature over a loaded addon.
 function Provider:Mine(feature)
-    for _, rule in ipairs(self.rules) do
+    local rules = self.rulesByFeature[feature] or self.rules
+    for _, rule in ipairs(rules) do
         if has(rule.feature, feature) and self:Profile(rule) and self:Choice(rule) == "us" then return true end
     end
     return false
@@ -267,10 +278,9 @@ function Provider:Marks(rule, profile, create)
 end
 
 local function anyOursOn(provider, rule)
-    for _, feature in ipairs(list(rule.feature)) do
+    return eachFeature(rule.feature, function(feature)
         if provider:OursOn(feature) then return true end
-    end
-    return false
+    end) == true
 end
 
 -- Gives their old value back; the mark stays when that fails, to be tried again.
@@ -325,18 +335,18 @@ end
 
 -- Our own setting is on only while no outside addon was picked for that feature.
 function Provider:SetOurs(rule, choices)
-    for _, feature in ipairs(list(rule.feature)) do
+    eachFeature(rule.feature, function(feature)
         local mine = self.features[feature]
         if mine and mine.set then
             local ours = true
-            for _, other in ipairs(self.rules) do
+            for _, other in ipairs(self.rulesByFeature[feature] or self.rules) do
                 if has(other.feature, feature) and self:Profile(other) and choices[other.id] == "them" then
                     ours = false
                 end
             end
             pcall(mine.set, ours)
         end
-    end
+    end)
 end
 
 -- choice: "us", "them" or nil (ask again). Returns true when a reload is needed.
@@ -364,16 +374,17 @@ function Provider:Choose(id, choice)
     if self.onChoose then pcall(self.onChoose, id, choice) end
 
     if before == choice then return changed and rule.reload == true end
-    for _, feature in ipairs(list(rule.feature)) do
+    local core = eachFeature(rule.feature, function(feature)
         if self.features[feature] and self.features[feature].core then return true end
-    end
+    end)
+    if core then return true end
     return rule.reload == true and (changed or rule.enforce ~= nil)
 end
 
 -- Our setting was ticked: the player wants our side, so every pick of another addon for it turns to us.
 function Provider:OurSettingOn(feature)
     local reload = false
-    for _, rule in ipairs(self.rules) do
+    for _, rule in ipairs(self.rulesByFeature[feature] or self.rules) do
         if has(rule.feature, feature) and self:Choice(rule) == "them" and self:Profile(rule) then
             if self:Choose(rule.id, "us") then reload = true end
         end
@@ -426,9 +437,9 @@ function Provider:State(rule)
         return theirs and "both" or "idle", theirs
     end
     if not theirs or not needed(rule) then return nil end
-    for _, feature in ipairs(list(rule.feature)) do
+    return eachFeature(rule.feature, function(feature)
         if self:OursOn(feature) then return "ask", theirs end
-    end
+    end)
 end
 
 -- A new array of { feature, owner, off, auto, note } as GetHandledConflicts() returns it.
@@ -447,9 +458,9 @@ function Provider:Handled()
             owner, off, auto = rule.addon, self.folder, true
         end
         if owner then
-            for _, feature in ipairs(list(rule.feature)) do
+            eachFeature(rule.feature, function(feature)
                 out[#out + 1] = entry(feature, owner, off, auto, self:Text("handledNote", self:Name(off)))
-            end
+            end)
         end
     end
     return out
@@ -457,7 +468,7 @@ end
 
 function Provider:RuleLabel(rule)
     if type(rule.label) == "function" then return rule.label() end
-    return rule.label or self:Label(list(rule.feature)[1])
+    return rule.label or self:Label(first(rule.feature))
 end
 
 -- The rows of the "Who does what" window.
@@ -486,7 +497,7 @@ function Provider:Rows()
             elseif state == "both" and not rule.whole then
                 row.hint = self:Text("manualHint", name)
             elseif state == "ask" then
-                local mine = self.features[list(rule.feature)[1]]
+                local mine = self.features[first(rule.feature)]
                 if mine and mine.core then
                     row.note = self:Text("coreNote", name)
                 else
@@ -567,14 +578,32 @@ function Provider:Reset()
     self:Apply()
 end
 
+E.rivals = E.rivals or {}
+
 function E:New(def)
     local p = setmetatable(def, Provider)
-    p.features, p.rules, p.strings, p.byId = p.features or {}, p.rules or {}, p.strings or {}, {}
+    p.features, p.rules, p.strings, p.byId, p.rulesByFeature = p.features or {}, p.rules or {}, p.strings or {}, {}, {}
     for _, rule in ipairs(p.rules) do
-        rule.id = rule.id or (list(rule.feature)[1] .. "@" .. rule.addon)
+        rule.id = rule.id or (first(rule.feature) .. "@" .. rule.addon)
         assert(not p.byId[rule.id], "MonraConflicts: two rules with the id " .. rule.id)
         assert(not rule.off or (rule.save and rule.restore), "MonraConflicts: off needs save and restore: " .. rule.id)
         p.byId[rule.id] = rule
+        eachFeature(rule.feature, function(feature)
+            local bucket = p.rulesByFeature[feature]
+            if not bucket then
+                bucket = {}
+                p.rulesByFeature[feature] = bucket
+            end
+            bucket[#bucket + 1] = rule
+        end)
+        if rule.addon then
+            local watchers = self.rivals[rule.addon]
+            if not watchers then
+                watchers = {}
+                self.rivals[rule.addon] = watchers
+            end
+            watchers[p.folder] = p
+        end
     end
     self.providers[p.folder] = p
     local center = _G.MonraConflictCenter
@@ -603,7 +632,15 @@ end
 
 function E:OnEvent(event, folder)
     if event == "ADDON_LOADED" then
-        if self.providers[folder] then applySafely(self.providers[folder]) end
+        if self.providers[folder] then
+            applySafely(self.providers[folder])
+        end
+        local watchers = self.rivals and self.rivals[folder]
+        if watchers then
+            for _, provider in pairs(watchers) do
+                if provider ~= self.providers[folder] then applySafely(provider) end
+            end
+        end
         return
     end
     for _, provider in pairs(self.providers) do applySafely(provider) end

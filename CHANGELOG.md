@@ -151,3 +151,10 @@
 
 - First version: auction house prices (EU and US) for Monratis' addons, and the shared "Who does what" window.
 - `/mlib` shows which data is in use.
+
+## 1.4.1.23
+
+- MonraActionGlow: buttons an addon hands over light up for what works on the target now (interrupt, stun, purge,
+  dispel, breaking out of fear or a root).
+
+- A settings page an addon draws itself may be wider than the text pages (up to the whole window).

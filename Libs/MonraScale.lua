@@ -16,10 +16,12 @@ S.MIN, S.MAX, S.STEP = 0.7, 1.5, 0.05
 
 local frames = S.frames or setmetatable({}, { __mode = "k" }) -- frame -> { opts, factor }
 S.frames = frames
-local order = S.order or {}
+local order = S.order or {} -- weak-valued { frame } wrappers so frames can be collected
 S.order = order
 local listeners = S.listeners or {}
 S.listeners = listeners
+local hooked = S.hooked or setmetatable({}, { __mode = "k" }) -- frame -> { show, size }
+S.hooked = hooked
 
 local function clamp(value)
     value = tonumber(value) or 1
@@ -56,7 +58,7 @@ local function apply(frame)
     local entry = frames[frame]
     if not entry then return end
     local opts = entry.opts
-    if inCombat() and frame.IsProtected and frame:IsProtected() then
+    if inCombat() and (opts.hasProtectedChildren or (frame.IsProtected and frame:IsProtected())) then
         S.pending = true
         return
     end
@@ -87,19 +89,52 @@ function S.Update(frame)
         local ok, err = pcall(fn, arg)
         if not ok and geterrorhandler then geterrorhandler()(err) end
     end
-    for _, f in ipairs(order) do safely(apply, f) end
+    for i = #order, 1, -1 do
+        local ref = order[i]
+        local f = type(ref) == "table" and ref[1] or ref
+        if not f or not frames[f] then
+            table.remove(order, i)
+        end
+    end
+    for _, ref in ipairs(order) do
+        local f = type(ref) == "table" and ref[1] or ref
+        if f and frames[f] then safely(apply, f) end
+    end
     for _, fn in ipairs(listeners) do safely(fn, S.Get()) end
+end
+
+function S.Unregister(frame)
+    frames[frame] = nil
+    for i = #order, 1, -1 do
+        local ref = order[i]
+        local f = type(ref) == "table" and ref[1] or ref
+        if not f or f == frame then table.remove(order, i) end
+    end
 end
 
 function S.Register(frame, opts)
     opts = opts or {}
     if not frames[frame] then
-        order[#order + 1] = frame
-        if frame.HookScript then
+        order[#order + 1] = setmetatable({ frame }, { __mode = "v" })
+    end
+    frames[frame] = { opts = opts, factor = 1 }
+    if frame.HookScript then
+        local h = hooked[frame]
+        if not h then
+            h = {}
+            hooked[frame] = h
+        end
+        local needShow = not h.show
+        local needSize = opts.fit and not h.size
+        if needShow or needSize then
+            if needShow then h.show = true end
+            if needSize then h.size = true end
             -- hooked a moment later: a SetScript further down the caller would drop the hook
             local function hook()
-                frame:HookScript("OnShow", function() apply(frame) end)
-                if opts.fit then
+                if needShow then
+                    frame:HookScript("OnShow", function() apply(frame) end)
+                end
+                if needSize then
                     frame:HookScript("OnSizeChanged", function()
                         if not frame._resizing then apply(frame) end
                     end)
@@ -108,7 +143,6 @@ function S.Register(frame, opts)
             if C_Timer and C_Timer.After then C_Timer.After(0, hook) else hook() end
         end
     end
-    frames[frame] = { opts = opts, factor = 1 }
     apply(frame)
 end
 

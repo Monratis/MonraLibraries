@@ -468,13 +468,18 @@ function C:Register(provider)
     table.sort(self.providers, function(a, b) return a.folder < b.folder end)
 end
 
-local function SafeRows(p)
+local function SafeRows(p, cache)
+    if cache and cache[p] then return cache[p] end
     local ok, rows = pcall(p.Rows)
-    if not ok or type(rows) ~= "table" then return {} end
+    if not ok or type(rows) ~= "table" then
+        if cache then cache[p] = {} end
+        return {}
+    end
     local out = {}
     for _, r in ipairs(rows) do
         if type(r) == "table" and r.id ~= nil then out[#out + 1] = r end
     end
+    if cache then cache[p] = out end
     return out
 end
 
@@ -500,11 +505,11 @@ end
 
 -- Every row of every addon, split in three lists of { provider, row, key } items. Automatic rows about the same
 -- feature and owner are one item: `offs` lists every addon that steps aside, the owner's own row gives the label.
-function C:Collect()
+function C:Collect(cache)
     local ask, chosen, auto = {}, {}, {}
     local merged = {}
     for _, p in ipairs(self.providers) do
-        for _, r in ipairs(SafeRows(p)) do
+        for _, r in ipairs(SafeRows(p, cache)) do
             if r.auto then
                 local feature, owner, off = AutoParts(self, p, r)
                 local key = "auto:" .. feature .. ">" .. owner
@@ -709,7 +714,7 @@ local function Root(folder)
 end
 
 -- A new array of { folder, name, off } for the window; off = turned off here (now or after the reload).
-function C:WholeAddons()
+function C:WholeAddons(cache)
     local found, turned = {}, {}
     local function add(folder)
         if type(folder) ~= "string" then return end
@@ -720,7 +725,7 @@ function C:WholeAddons()
         if AddonLoaded(folder) then add(folder) end
     end
     for _, p in ipairs(self.providers) do
-        for _, r in ipairs(SafeRows(p)) do
+        for _, r in ipairs(SafeRows(p, cache)) do
             add(r.folder); add(r.offFolder)
         end
         local ok, store
@@ -759,20 +764,20 @@ end
 -- Widgets
 ---------------------------------------------------------------------------
 
-local function Fill(region, c)
-    if Theme then return Theme.Fill(region, c) end
-    region:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
+local function Fill(region, c, a)
+    if Theme then return Theme.Fill(region, c, a) end
+    region:SetColorTexture(c[1], c[2], c[3], a or c[4] or 1)
 end
 
-local function Border(frame, c)
+local function Border(frame, c, a)
     if frame.cfcEdges then
-        for _, e in ipairs(frame.cfcEdges) do Fill(e, c) end
+        for _, e in ipairs(frame.cfcEdges) do Fill(e, c, a) end
         return
     end
     local edges = {}
     for i = 1, 4 do
         local t = frame:CreateTexture(nil, "BORDER")
-        Fill(t, c)
+        Fill(t, c, a)
         edges[i] = t
     end
     edges[1]:SetPoint("TOPLEFT"); edges[1]:SetPoint("TOPRIGHT"); edges[1]:SetHeight(1)
@@ -816,7 +821,7 @@ local function FlatButton(parent, label, width, height)
     function b:SetSelected(on)
         self.selected = on and true or false
         if on then
-            Fill(self.bg, { STYLE.accent[1], STYLE.accent[2], STYLE.accent[3], 0.45 })
+            Fill(self.bg, STYLE.accent, 0.45)
             Border(self, STYLE.accent)
             TextColor(self.label, { 1, 1, 1 })
         else
@@ -827,7 +832,7 @@ local function FlatButton(parent, label, width, height)
     end
     b:SetScript("OnEnter", function(self)
         if not self.selected then
-            Border(self, { STYLE.accent[1], STYLE.accent[2], STYLE.accent[3], 0.7 })
+            Border(self, STYLE.accent, 0.7)
             TextColor(self.label, STYLE.text)
         end
     end)
@@ -901,15 +906,7 @@ local function CreateScrollBar(f)
     f.thumb:EnableMouse(true)
     f.thumb:SetScript("OnEnter", function(t) Fill(t.bg, STYLE.accent) end)
     f.thumb:SetScript("OnLeave", function(t) if not t.drag then Fill(t.bg, STYLE.border) end end)
-    f.thumb:SetScript("OnMouseDown", function(t)
-        local _, y = GetCursorPosition()
-        t.drag = { y = y / t:GetEffectiveScale(), scroll = f.scroll:GetVerticalScroll() }
-    end)
-    f.thumb:SetScript("OnMouseUp", function(t)
-        t.drag = nil
-        Fill(t.bg, STYLE.border)
-    end)
-    f.thumb:SetScript("OnUpdate", function(t)
+    local function DragThumb(t)
         if not t.drag then return end
         local _, y = GetCursorPosition()
         local view, total = f.viewHeight or 1, f.body:GetHeight()
@@ -917,6 +914,20 @@ local function CreateScrollBar(f)
         if room <= 0 then return end
         local moved = t.drag.y - y / t:GetEffectiveScale()
         ScrollTo(f, t.drag.scroll + moved * (total - view) / room)
+    end
+    f.thumb:SetScript("OnMouseDown", function(t)
+        local _, y = GetCursorPosition()
+        t.drag = { y = y / t:GetEffectiveScale(), scroll = f.scroll:GetVerticalScroll() }
+        t:SetScript("OnUpdate", DragThumb)
+    end)
+    f.thumb:SetScript("OnMouseUp", function(t)
+        t.drag = nil
+        t:SetScript("OnUpdate", nil)
+        Fill(t.bg, STYLE.border)
+    end)
+    f.thumb:SetScript("OnHide", function(t)
+        t.drag = nil
+        t:SetScript("OnUpdate", nil)
     end)
     f.track:Hide()
 end
@@ -1376,7 +1387,8 @@ function C:Refresh(keep)
         if w.label and w.label.SetWordWrap then w.label:SetWordWrap(true) end
     end
     Unmark(f)
-    local ask, chosen, auto = self:Collect()
+    local rowCache = {}
+    local ask, chosen, auto = self:Collect(rowCache)
     local cards, byKey = {}, {}
     local function card(folder, name)
         local key = folder or ("name:" .. name)
@@ -1389,7 +1401,7 @@ function C:Refresh(keep)
         return c
     end
     local whole = {}
-    for _, w in ipairs(self:WholeAddons()) do
+    for _, w in ipairs(self:WholeAddons(rowCache)) do
         whole[w.folder] = w
         card(w.folder)
     end
@@ -1493,10 +1505,14 @@ function C:Refresh(keep)
     f.scroll:SetPoint("TOPLEFT", PAD, -head)
     f.scroll:SetPoint("BOTTOMRIGHT", -PAD, FOOT + 10)
     local screen = UIParent and UIParent:GetHeight() or 0
-    screen = screen / (f.GetScale and f:GetScale() or 1) -- in the window's own units
+    local scale = (MonraScale and MonraScale.Get and MonraScale.Get()) or (f.GetScale and f:GetScale()) or 1
+    if scale > 0 then screen = screen / scale end -- against unshrunk target scale to avoid height/scale oscillation
     local room = screen > 0 and (screen - head - FOOT - 10 - 60) or MAXVIEW
     f.viewHeight = math.min(content, MAXVIEW, math.max(120, room))
+    f._resizing = true
     f:SetHeight(head + f.viewHeight + 10 + FOOT)
+    f._resizing = nil
+    if MonraScale and MonraScale.Update then MonraScale.Update(f) end
     ScrollTo(f, keep and f.scroll:GetVerticalScroll() or 0)
 
     local reload = self.needReload and true or false

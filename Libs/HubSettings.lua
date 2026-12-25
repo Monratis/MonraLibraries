@@ -16,9 +16,8 @@ function Row:Switches()
     local out = {}
     if self.plain then return out end
     for _, row in ipairs(self.members) do
-        if row.noSwitch then
-            -- a modifier of the others, not a thing to turn on
-        elseif (row.kind == "checkbox" and not row.parent) or ((row.kind == "dropdown" or row.kind == "picture") and row.offValue ~= nil) then
+        if not row.noSwitch and ((row.kind == "checkbox" and not row.parent)
+            or ((row.kind == "dropdown" or row.kind == "picture") and row.offValue ~= nil)) then
             out[#out + 1] = row
         end
     end
@@ -85,7 +84,9 @@ function Setting:GetValue()
     return value
 end
 function Setting:SetValue(value)
-    if value == self:GetValue() then return end
+    local cur = self:GetValue()
+    local isSecret = issecretvalue and (issecretvalue(value) or issecretvalue(cur))
+    if not isSecret and value == cur then return end
     self.set(value)
     if self.changed then self.changed(self, value) end
 end

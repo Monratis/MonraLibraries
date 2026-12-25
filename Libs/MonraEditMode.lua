@@ -283,11 +283,13 @@ local function watchSize(entry)
     local frame = entry.frame
     if not frame.HookScript then return end
     E.watched = E.watched or setmetatable({}, { __mode = "k" })
-    if E.watched[frame] then return end
+    local already = E.watched[frame] ~= nil
     E.watched[frame] = entry.key
+    if already then return end
     frame:HookScript("OnSizeChanged", function()
+        if E.restoring or not next(anchors()) then return end
         resized[E.watched[frame]] = true
-        if resizeQueued or E.restoring then return end
+        if resizeQueued then return end
         resizeQueued = true
         C_Timer.After(0, function()
             resizeQueued = false
@@ -297,9 +299,9 @@ local function watchSize(entry)
                 E.unfollowed = true
                 return
             end
+            if not next(anchors()) then return end
             for key in pairs(keys) do
-                local a = next(anchors())
-                if a then E.Follow(key) end
+                E.Follow(key)
             end
         end)
     end)
@@ -526,6 +528,7 @@ local function makeHandle(entry)
     h:SetScript("OnDragStart", function()
         if inCombat() or pick or selected ~= entry then return end
         local x, y = box(entry)
+        if not x then return end
         local mx, my = cursor()
         local dx, dy = x - mx, y - my
         h:SetScript("OnUpdate", function()
@@ -1162,9 +1165,17 @@ events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("UI_SCALE_CHANGED")
 events:RegisterEvent("DISPLAY_SIZE_CHANGED")
+local function watchScale()
+    if MonraScale and MonraScale.OnChanged and not E.scaleWatched then
+        E.scaleWatched = true
+        MonraScale.OnChanged(function() C_Timer.After(0.25, followAll) end)
+    end
+end
+
 events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
         hookGame()
+        watchScale()
         -- a little later: every addon has registered and placed its blocks
         C_Timer.After(1, function()
             if inCombat() then E.unfollowed = true else followAll() end
@@ -1178,10 +1189,7 @@ events:SetScript("OnEvent", function(_, event)
     elseif event == "PLAYER_REGEN_DISABLED" then
         if mode then leave() end
     else
-        if MonraScale and MonraScale.OnChanged and not E.scaleWatched then
-            E.scaleWatched = true
-            MonraScale.OnChanged(function() C_Timer.After(0.25, followAll) end)
-        end
+        watchScale()
         -- a frame later: the addons put their blocks back first
         C_Timer.After(0.25, function()
             if not inCombat() then followAll() end

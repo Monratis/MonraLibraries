@@ -180,7 +180,7 @@ function K.Channels()
         seen[name] = true
         add("WHISPER", name)
     end
-    local target = UnitIsPlayer and UnitIsPlayer("target") and not UnitIsUnit("target", "player")
+    local target = UnitIsPlayer and plain(UnitIsPlayer("target")) and not plain(UnitIsUnit("target", "player"))
         and GetUnitName and plain(GetUnitName("target", true))
     if target and not seen[target] then add("WHISPER", target) end
     add("YELL")
@@ -258,6 +258,7 @@ local function layout()
     col = math.min(col, #rows[row])
 end
 
+local shownAt, shownLang, shownShift
 local function refresh()
     if not frame then return end
     local shown = text
@@ -269,7 +270,11 @@ local function refresh()
         MonraTheme.Text(frame.line, MonraTheme.STYLE.text)
     end
     frame.channel:SetText(channel and channel.label or "")
-    layout()
+    local lang = K.Language()
+    if shownAt ~= at or shownLang ~= lang or shownShift ~= shift then
+        layout()
+        shownAt, shownLang, shownShift = at, lang, shift
+    end
     for _, b in ipairs(rows[#rows]) do
         local on = (b.id == "shift" and shift) or (b.id == "symbols" and at > 1)
         MonraTheme.Fill(b.bg, on and MonraTheme.STYLE.strong or MonraTheme.STYLE.panel)
@@ -286,6 +291,7 @@ local function backspace()
 end
 
 function K.Send()
+    if not channel then return end
     local line = text:match("^%s*(.-)%s*$")
     if line == "" then return K.Close() end
     if line:sub(1, 1) == "/" then return say("slash commands do not work from this keyboard.") end
@@ -639,7 +645,7 @@ function K.OnChatFocus(box)
     if not (K.Auto() and padStyle()) or K.IsOpen() or inCombat() then return end
     -- a frame later: the game has then bound its own chat buttons, and ours go on top
     C_Timer.After(0.05, function()
-        if not K.IsOpen() and padStyle() and box:HasFocus() then K.Open(channelOf(box)) end
+        if not K.IsOpen() and padStyle() and not inCombat() and box:HasFocus() then K.Open(channelOf(box)) end
     end)
 end
 

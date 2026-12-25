@@ -255,12 +255,24 @@ function G.CreateFocusRing(parent, color)
     SetSolidTexture(glow, c[1], c[2], c[3], 0.14)
 
     function ring:FocusWidget(widget)
-        if type(widget) ~= "table" then
+        if type(widget) ~= "table" or (type(widget.IsForbidden) == "function" and widget:IsForbidden()) then
+            if type(self.SetParent) == "function" and not (type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown()
+                and type(self.GetParent) == "function" and self:GetParent() ~= parent) then
+                self:SetParent(parent)
+            end
             self:Hide()
             return
         end
-        -- a child of what it marks: it scrolls, clips and hides with it
-        if type(self.SetParent) == "function" then self:SetParent(widget) end
+        -- a child of what it marks: it scrolls, clips and hides with it (never reparent onto protected frames in combat)
+        local inCombat = type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown()
+        local isProtected = type(widget.IsProtected) == "function" and widget:IsProtected()
+        if type(self.SetParent) == "function" then
+            if not (inCombat and isProtected) then
+                self:SetParent(widget)
+            elseif type(self.GetParent) == "function" and self:GetParent() ~= parent then
+                self:SetParent(parent)
+            end
+        end
         self:ClearAllPoints()
         self:SetPoint("TOPLEFT", widget, "TOPLEFT", 0, 0)
         self:SetPoint("BOTTOMRIGHT", widget, "BOTTOMRIGHT", 0, 0)
@@ -273,6 +285,14 @@ function G.CreateFocusRing(parent, color)
             self:SetFrameLevel((widget:GetFrameLevel() or 1) + 10)
         end
         self:Show()
+    end
+
+    function ring:ResetParent()
+        if type(self.SetParent) == "function" and type(self.GetParent) == "function" and self:GetParent() ~= parent then
+            if not (type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown()) then
+                self:SetParent(parent)
+            end
+        end
     end
 
     return ring
@@ -338,14 +358,9 @@ function G.MarkButton(widget, key, opts)
     if not mark then
         mark = { disc = widget:CreateTexture(nil, "OVERLAY"),
             text = widget:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge") }
-        mark.text:SetPoint("CENTER", widget, opts.point or "BOTTOMRIGHT",
-            opts.x or -math.floor(size * 0.21 + 0.5), opts.y or math.floor(size * 0.18 + 0.5))
         -- a flat colour cut round by a mask
         mark.disc:SetColorTexture(0.02, 0.02, 0.03, 0.95)
         mark.disc:SetPoint("CENTER", mark.text, "CENTER", 0, 0)
-        -- an even size, so the middle falls on a whole pixel
-        local round = 2 * math.floor(size * 0.34 + 0.5)
-        mark.disc:SetSize(round, round)
         if type(widget.CreateMaskTexture) == "function" then
             local mask = widget:CreateMaskTexture()
             mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE",
@@ -354,11 +369,6 @@ function G.MarkButton(widget, key, opts)
             mark.disc:AddMaskTexture(mask)
         end
         if type(mark.text.SetDrawLayer) == "function" then mark.text:SetDrawLayer("OVERLAY", 7) end
-        if type(mark.text.GetFont) == "function" then
-            local font = mark.text:GetFont()
-            -- no outline and no shadow: both push the letter off the middle of the disc, which gives the contrast
-            if font then mark.text:SetFont(font, math.floor(size * 0.55 + 0.5), "") end
-        end
         if type(mark.text.SetShadowOffset) == "function" then mark.text:SetShadowOffset(0, 0) end
         if type(mark.text.SetJustifyH) == "function" then
             mark.text:SetJustifyH("CENTER")
@@ -366,12 +376,32 @@ function G.MarkButton(widget, key, opts)
         end
         widget.monraPadMark = mark
     end
+    local point = opts.point or "BOTTOMRIGHT"
+    local ox = opts.x or -math.floor(size * 0.21 + 0.5)
+    local oy = opts.y or math.floor(size * 0.18 + 0.5)
+    if mark.point ~= point or mark.ox ~= ox or mark.oy ~= oy then
+        mark.point, mark.ox, mark.oy = point, ox, oy
+        if type(mark.text.ClearAllPoints) == "function" then mark.text:ClearAllPoints() end
+        mark.text:SetPoint("CENTER", widget, point, ox, oy)
+    end
+    if mark.size ~= size then
+        mark.size = size
+        -- an even size, so the middle falls on a whole pixel
+        local round = 2 * math.floor(size * 0.34 + 0.5)
+        mark.disc:SetSize(round, round)
+        if type(mark.text.GetFont) == "function" then
+            local font = mark.text:GetFont()
+            -- no outline and no shadow: both push the letter off the middle of the disc, which gives the contrast
+            if font then mark.text:SetFont(font, math.floor(size * 0.55 + 0.5), "") end
+        end
+    end
     local letter, r, g, b = FaceLetter(key)
     if letter then
         mark.text:SetText(letter)
         mark.text:SetTextColor(r, g, b, 1)
     else
         -- the game's pictures have a wide empty rim: the full size fills the disc
+        if type(mark.text.SetTextColor) == "function" then mark.text:SetTextColor(1, 1, 1, 1) end
         mark.text:SetText((G.ButtonGlyph(key, size)))
     end
     mark.text:Show()
@@ -828,9 +858,19 @@ function G.AttachNav(frame, opts)
         if name then _G.SetOverrideBindingClick(helper, true, secureKey, name) end
     end
 
-    -- While the panel has the pad its button comes and goes by itself: look at it every frame, and only then.
+    -- While the panel has the pad its button comes and goes by itself: poll gently, and only then.
+    local watchSince = 0
+    local function WatchTick(_, elapsed)
+        watchSince = watchSince + (elapsed or 0)
+        if watchSince < 0.1 then return end
+        watchSince = 0
+        BindSecure()
+    end
     local function WatchSecure()
-        if watch then watch:SetScript("OnUpdate", holder == entry and BindSecure or nil) end
+        if watch then
+            watchSince = 0
+            watch:SetScript("OnUpdate", holder == entry and WatchTick or nil)
+        end
     end
 
     local function Hover(widget)
@@ -844,7 +884,10 @@ function G.AttachNav(frame, opts)
     end
 
     local function HideRing()
-        if ring then ring:Hide() end
+        if ring then
+            ring:Hide()
+            if ring.ResetParent then ring:ResetParent() end
+        end
         Hover(nil)
     end
 
@@ -1081,6 +1124,7 @@ function G.AttachNav(frame, opts)
     end
 
     local function OnShow()
+        if not alive then return end
         focused = nil
         if type(opts.startIndex) == "function" then
             local ok, i = pcall(opts.startIndex)
@@ -1092,6 +1136,7 @@ function G.AttachNav(frame, opts)
     if type(frame.HookScript) == "function" then
         pcall(frame.HookScript, frame, "OnShow", OnShow)
         pcall(frame.HookScript, frame, "OnHide", function()
+            if not alive then return end
             StopRepeat()
             if holder == entry then holder = nil end
             BindSecure()
@@ -1122,7 +1167,7 @@ function G.AttachNav(frame, opts)
         end,
         GetIndex = function() return focusIdx end,
         ClearFocus = function()
-            if ring then ring:Hide() end
+            HideRing()
         end,
         Destroy = function()
             alive = false

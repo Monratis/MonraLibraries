@@ -127,36 +127,51 @@ function lib.Submit(prices, at)
     if not key then return false end
     local clean = {}
     for item, price in pairs(prices) do
-        if type(item) == "number" then item = ("%d"):format(item) end
-        if type(item) == "string" and type(price) == "number" and price > 0 then clean[item] = price end
+        if not (issecretvalue and (issecretvalue(item) or issecretvalue(price))) then
+            if type(item) == "number" then item = ("%d"):format(math.floor(item)) end
+            if type(item) == "string" and type(price) == "number" and price > 0 then clean[item] = price end
+        end
     end
     if next(clean) == nil then return false end
     MonraLibrariesDB = MonraLibrariesDB or {}
     MonraLibrariesDB.live = MonraLibrariesDB.live or {}
     local all = MonraLibrariesDB.live
     for name, old in pairs(all) do
-        if type(old) ~= "table" or time() - (old.at or 0) > MAX_AGE then all[name] = nil end
+        if type(old) ~= "table" or type(old.at) ~= "number" or time() - old.at > MAX_AGE then all[name] = nil end
     end
     -- (a kept scan dated in the future, from a wrong PC clock, must not block the ones after it)
     local kept = all[key]
-    if kept and (kept.at or 0) > at and kept.at <= time() + 3600 then return false end
+    if kept and type(kept.at) == "number" and kept.at > at and kept.at <= time() + 3600 then return false end
     all[key] = { at = at, prices = clean }
     feed(clean)
     return true
 end
 
--- The bonus IDs of an item link, sorted.
+-- The bonus IDs of an item link, sorted (nil when there are none).
 local function bonuses(link)
     local body = link:match("item:([%-%d:]*)")
-    if not body then return {} end
-    local fields = {}
-    for field in (body .. ":"):gmatch("([^:]*):") do fields[#fields + 1] = field end
-    local out = {}
-    -- (1: the item, 13: how many bonus IDs, then the IDs)
-    for i = 1, tonumber(fields[13]) or 0 do
-        local bonus = tonumber(fields[13 + i])
-        if bonus then out[#out + 1] = bonus end
+    if not body then return nil end
+    local pos, fieldIdx = 1, 1
+    local len = #body
+    while fieldIdx < 13 do
+        local colon = body:find(":", pos, true)
+        if not colon then return nil end
+        pos = colon + 1
+        fieldIdx = fieldIdx + 1
     end
+    local endPos = body:find(":", pos, true)
+    local count = tonumber(body:sub(pos, endPos and (endPos - 1) or len)) or 0
+    if count <= 0 or not endPos then return nil end
+    local out = {}
+    pos = endPos + 1
+    for _ = 1, count do
+        local nextColon = body:find(":", pos, true)
+        local bonus = tonumber(body:sub(pos, nextColon and (nextColon - 1) or len))
+        if bonus then out[#out + 1] = bonus end
+        if not nextColon then break end
+        pos = nextColon + 1
+    end
+    if #out == 0 then return nil end
     table.sort(out)
     return out
 end
@@ -166,7 +181,7 @@ function lib.Price(item)
     if issecretvalue and issecretvalue(item) then return nil end
     local id, extra
     if type(item) == "number" then
-        id, extra = item, {}
+        id = item
     elseif type(item) == "string" then
         id, extra = tonumber(item:match("item:(%d+)")), bonuses(item)
     end
@@ -174,7 +189,7 @@ function lib.Price(item)
     local prices, at = lib.Prices()
     if not prices then return nil end
     local price
-    if #extra == 0 then
+    if not extra then
         price = prices[tostring(id)]
     else
         price = prices[id .. "+" .. table.concat(extra, "+")]
