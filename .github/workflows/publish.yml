@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Fetch and check the auction data only, publish nothing'
+        type: boolean
+        default: false
   schedule:
     # meant to be out before prime time (20:00 in central Europe and US Eastern): GitHub starts scheduled runs
     # hours late (3-6 h seen), so they are asked for early
@@ -59,6 +64,7 @@ jobs:
 
       # The data is committed only under the release tag, never to main.
       - name: Tag this data release
+        if: ${{ !inputs.dry_run }}
         id: tag
         run: |
           VERSION=$(sed -n 's/^## Version:[[:space:]]*//p' MonraLibraries.toc | tr -d '\r')
@@ -75,6 +81,7 @@ jobs:
 
       # The packager action skips a branch run whose commit is tagged, so the script is run as for a tag.
       - name: Package and upload
+        if: ${{ !inputs.dry_run }}
         env:
           CF_API_KEY: ${{ secrets.CF_API_KEY }}
           GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
@@ -83,6 +90,7 @@ jobs:
           GITHUB_REF="refs/tags/${{ steps.tag.outputs.tag }}" GITHUB_REF_NAME="${{ steps.tag.outputs.tag }}" bash "$RUNNER_TEMP/release.sh"
 
       - name: Delete data releases older than 25 days
+        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

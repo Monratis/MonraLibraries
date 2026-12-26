@@ -40,7 +40,7 @@ Auctionator's database. `/mlib auctionator off` turns that off.
 
 ```lua
 if MonraAHData then
-    local copper, fetchedAt = MonraAHData.Price(itemLink) -- per piece, or nil
+    local copper, at = MonraAHData.Price(itemLink) -- per piece and when the auction house was read, or nil
 end
 ```
 

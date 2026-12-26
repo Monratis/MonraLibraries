@@ -15,7 +15,7 @@ or endorsed by Blizzard Entertainment.
 
 ```lua
 if MonraAHData then
-    local copper, fetchedAt = MonraAHData.Price(itemLink) -- per piece, or nil
+    local copper, at = MonraAHData.Price(itemLink) -- per piece and when the auction house was read, or nil
 end
 ```
 
@@ -33,3 +33,6 @@ never pretends to be another addon. Who does what across addons: `INTEGRATION_CO
 `.github/workflows/publish.yml` runs twice a day (asked for at 14:17 Warsaw time and 14:17 New York time; GitHub starts them hours late, the aim is to be out before prime time). It needs the secrets `BLIZZARD_CLIENT_ID`,
 `BLIZZARD_CLIENT_SECRET` and `CF_API_KEY`, the `## X-Curse-Project-ID` line in the `.toc`, and the repository
 variable `PUBLISH` set to `true` for the scheduled runs to publish.
+
+A missing or nearly empty answer for a faction house (items or commodities) stops the release. To only fetch and check the
+data: `gh workflow run publish.yml --ref <branch> -f dry_run=true`.

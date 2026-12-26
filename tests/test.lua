@@ -329,6 +329,18 @@ do
     check("a scan from a wrong clock does not block", lib.Submit({ ["6"] = 4 }, now), true)
     now = now + 15 * 86400
     check("old scan is dropped", lib.Price(5), nil)
+
+    -- a house's own snapshot time decides, not the time the file was fetched
+    MonraLibrariesDB.live = nil
+    lib.Load("eu", now, { [111] = "123:600", [114] = "123:700" }, { [111] = now - 3000, [114] = now - 15 * 86400 })
+    check("the house's time is answered", select(2, lib.Prices()), now - 3000)
+    lib.Submit({ ["123"] = 1 }, now - 3600)
+    check("a scan before the snapshot loses", lib.Price(123), 600)
+    lib.Submit({ ["123"] = 2 }, now - 1200)
+    check("a scan after the snapshot wins", lib.Price(123), 2)
+    faction = "Horde"
+    check("an old house expires by its own time", lib.Price(123), nil)
+    faction = "Alliance"
 end
 
 -- a generated data file parses and answers

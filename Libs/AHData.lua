@@ -12,20 +12,23 @@ MonraAHData = lib
 local MAX_AGE = 14 * 86400
 local REGIONS = { [1] = "us", [3] = "eu" }
 
-local loaded = {}           -- region -> { at, houses = { houseID -> packed string } }
+local loaded = {}           -- region -> { at, houses = { houseID -> packed string }, times = { houseID -> at } }
 local unpacked, unpackedFrom -- the last house unpacked, and its packed string
 
 local function myRegion()
     return REGIONS[GetCurrentRegion and GetCurrentRegion() or 0]
 end
 
--- Called by the data file. The newest data of a region wins; other regions are not kept.
-function lib.Load(region, at, houses)
+-- Called by the data file. The newest data of a region wins; other regions are not kept. `at` and `times` say when
+-- Blizzard read the auction house (not when it was fetched): a scan made after that is newer.
+function lib.Load(region, at, houses, times)
     if type(region) ~= "string" or type(at) ~= "number" or type(houses) ~= "table" then return end
     local mine = myRegion()
     if mine and mine ~= region then return end
     local have = loaded[region]
-    if not have or at > have.at then loaded[region] = { at = at, houses = houses } end
+    if not have or at > have.at then
+        loaded[region] = { at = at, houses = houses, times = type(times) == "table" and times or {} }
+    end
 end
 
 local function rule(name)
@@ -49,14 +52,15 @@ end
 
 local function published()
     local data = loaded[myRegion() or ""]
-    if not data or time() - data.at > MAX_AGE then return nil end
-    local packed = data.houses[lib.House() or 0]
-    if not packed then return nil end
+    if not data then return nil end
+    local house = lib.House() or 0
+    local packed, at = data.houses[house], data.times[house] or data.at
+    if not packed or time() - at > MAX_AGE then return nil end
     if unpackedFrom ~= packed then
         unpacked, unpackedFrom = {}, packed
         for key, price in packed:gmatch("([%d%+]+):(%d+)") do unpacked[key] = tonumber(price) end
     end
-    return unpacked, data.at
+    return unpacked, at
 end
 
 -- A scan of the player's own realm and faction (made at the auction house by an addon, saved between sessions).
