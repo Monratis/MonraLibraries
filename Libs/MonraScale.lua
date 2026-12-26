@@ -48,12 +48,6 @@ function S.Factor(own, width, height, reserve)
     return scale
 end
 
--- The screen's size in the units of a frame that stands on UIParent.
-function S.Screen(frame)
-    local scale = frame and frame:GetScale() or 1
-    return (UIParent:GetWidth() or 0) / scale, (UIParent:GetHeight() or 0) / scale
-end
-
 local function applyNow(frame, entry)
     local opts = entry.opts
     if inCombat() and (opts.hasProtectedChildren or (frame.IsProtected and frame:IsProtected())) then

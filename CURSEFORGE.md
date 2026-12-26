@@ -34,7 +34,7 @@ Auctionator's database. `/mlib auctionator off` turns that off.
 ## Good to know
 
 - The addon does not automate anything, does not buy or sell, and does not send or collect any data about you.
-- Free, MIT license. No paid features.
+- Free, MIT license. No paid features. [Source and bug reports](https://github.com/Monratis/MonraLibraries)
 
 ## For addon authors
 

@@ -184,3 +184,7 @@
 
 - Your own auction scan is no longer ignored in favour of older published prices: the prices now carry the time Blizzard read the auction house.
 - A data release with a missing or incomplete auction house is no longer published.
+
+## 1.4.1.29
+
+- Internal code cleanup.

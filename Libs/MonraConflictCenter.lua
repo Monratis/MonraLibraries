@@ -750,11 +750,14 @@ local function PairRows()
     return rows
 end
 
+local function ChoosePair(id, choice) C.pairPick[id] = choice end
+local function MarkPairAsked(id) PairAsked()[id] = true end
+
 C:Register({
     folder = "~Modules", title = "Addons",
     Rows = PairRows,
-    Choose = function(id, choice) C.pairPick[id] = choice end,
-    MarkAsked = function(id) PairAsked()[id] = true end,
+    Choose = ChoosePair,
+    MarkAsked = MarkPairAsked,
 })
 
 ---------------------------------------------------------------------------
@@ -804,8 +807,8 @@ end
 C:Register({
     folder = "~Detected", title = "Addons",
     Rows = DetectedRows,
-    Choose = function(id, choice) C.pairPick[id] = choice end,
-    MarkAsked = function(id) PairAsked()[id] = true end,
+    Choose = ChoosePair,
+    MarkAsked = MarkPairAsked,
 })
 
 ---------------------------------------------------------------------------

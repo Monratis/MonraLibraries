@@ -1522,7 +1522,7 @@ function Hub:ShowResults(query)
 end
 
 -- other addons' frames can answer with secret values, which may not be compared or tested
-local function plain(value)
+local function readable(value)
     if issecretvalue and issecretvalue(value) then return nil end
     return value
 end
@@ -1530,8 +1530,8 @@ end
 local function bigWindows()
     local shown = {}
     for _, child in ipairs({ UIParent:GetChildren() }) do
-        if child ~= Hub.frame and not (child.IsForbidden and child:IsForbidden()) and plain(child:IsShown())
-            and (plain(child:GetWidth()) or 0) > 200 and (plain(child:GetHeight()) or 0) > 150 then
+        if child ~= Hub.frame and not (child.IsForbidden and child:IsForbidden()) and readable(child:IsShown())
+            and (readable(child:GetWidth()) or 0) > 200 and (readable(child:GetHeight()) or 0) > 150 then
             shown[child] = true
         end
     end
@@ -1545,7 +1545,7 @@ function Hub:Run(action)
     local before = bigWindows()
     action()
     for window in pairs(bigWindows()) do
-        local strata = plain(window:GetFrameStrata())
+        local strata = readable(window:GetFrameStrata())
         if not before[window] and strata ~= "DIALOG" and strata ~= "FULLSCREEN" and strata ~= "FULLSCREEN_DIALOG" then
             self.frame:Hide()
             self.waiting = window
