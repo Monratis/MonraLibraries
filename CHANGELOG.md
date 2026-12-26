@@ -188,3 +188,8 @@
 ## 1.4.1.29
 
 - Internal code cleanup.
+
+## 1.4.1.30
+
+- Opening the game menu in a fight no longer causes a blocked action: the Monra Addons button goes under the menu then.
+- The Lua error window keeps the whole stack of every error.

@@ -6,6 +6,8 @@ local TITLE = "Monra addons - Lua errors"
 local OTHERS = { QuestTrackerPro = true, WhoWonThat = true, PrivateFriendsList = true }
 local errors, byKey = {}, {}
 local win
+-- every frame of a stack: with its default counts debugstack leaves the middle out ("...")
+local FRAMES = 1000
 
 MonraErrors = {}
 
@@ -94,6 +96,7 @@ local function makeWindow()
     scroll:SetPoint("BOTTOMRIGHT", -30, 36)
     local edit = CreateFrame("EditBox", nil, scroll)
     edit:SetMultiLine(true)
+    edit:SetMaxLetters(0) -- no limit: a report is copied whole
     edit:SetAutoFocus(false)
     edit:SetFontObject(ChatFontNormal)
     edit:SetWidth(510)
@@ -153,16 +156,17 @@ end
 local function report(msg, stack, defer)
     msg = open_(msg, "<secret message>")
     stack = stack and open_(stack, "") or ""
-    local e = byKey[msg]
+    local key = msg .. "\n" .. stack -- the same message from another place keeps its own stack
+    local e = byKey[key]
     if e then
         e.count = e.count + 1
         -- not under the fingers of a player who is copying
         if win and win:IsShown() and not win.edit:HasFocus() then refresh() end
         return
     end
-    if #errors >= 30 then return end
+    if #errors >= 100 then return end
     e = { msg = msg, stack = stack, count = 1 }
-    byKey[msg] = e
+    byKey[key] = e
     errors[#errors + 1] = e
     print("|cffff5050Monra: Lua error|r " .. msg .. "  |cff8f949e(/mlib errors)|r")
     open(defer)
@@ -182,7 +186,7 @@ if geterrorhandler and seterrorhandler then
         local text = open_(msg, "<secret message>")
         local folder, named = addonIn(text)
         if folder then
-            MonraErrors.Report(text, debugstack and debugstack(4, 20, 0), true)
+            MonraErrors.Report(text, debugstack and debugstack(4, FRAMES, 0), true)
             return
         end
         if named or not debugstack then return end
@@ -190,7 +194,7 @@ if geterrorhandler and seterrorhandler then
         if now - budgetAt >= 1 then budget, budgetAt = 5, now end
         if budget <= 0 then return end
         budget = budget - 1
-        local stack = open_(debugstack(4, 20, 0) or "", "")
+        local stack = open_(debugstack(4, FRAMES, 0) or "", "")
         if addonIn(stack) then MonraErrors.Report(text, stack, true) end
     end
     seterrorhandler(function(msg, ...)
@@ -213,7 +217,7 @@ if CreateFrame then
             end
         elseif not (issecretvalue and issecretvalue(addon)) and ours(addon) then
             local act = (issecretvalue and issecretvalue(action)) and "<secret>" or tostring(action)
-            MonraErrors.Report(event .. " (" .. tostring(addon) .. "): " .. act, debugstack and debugstack(2, 20, 0))
+            MonraErrors.Report(event .. " (" .. tostring(addon) .. "): " .. act, debugstack and debugstack(2, FRAMES, 0))
         end
     end)
 end

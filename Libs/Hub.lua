@@ -2650,11 +2650,20 @@ function Hub:AddMenuButton(menu)
     self.menuButton = b
     b:SetSize(200, 35)
     b:SetScript("OnClick", function()
-        if HideUIPanel then HideUIPanel(menu) end
+        if HideUIPanel and not (InCombatLockdown and InCombatLockdown()) then HideUIPanel(menu) end
         Hub:Open()
     end)
     local baseHeight
     local function place()
+        -- in a fight the game's menu is protected: resizing it or moving its buttons is blocked and blamed on us,
+        -- so ours goes under it and nothing of the menu's is touched
+        if InCombatLockdown and InCombatLockdown() then
+            b:ClearAllPoints()
+            b:SetText(TITLE)
+            dress(b, anchorButton(menu))
+            b:SetPoint("TOP", menu, "BOTTOM", 0, -4)
+            return
+        end
         local height = menu:GetHeight()
         if not menu.Layout then
             if baseHeight and math.abs(height - baseHeight) < 0.5 then return end

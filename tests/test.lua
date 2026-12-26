@@ -112,6 +112,12 @@ for _, id in ipairs({ "monra", "dark", "midnight", "slate", "minimal", "classic"
     GameMenuFrame:Layout()
     GameMenuFrame:Layout()
     check("menu height", GameMenuFrame.height, 340)
+    local inCombat = InCombatLockdown -- in a fight the protected menu keeps its size: blocked otherwise
+    InCombatLockdown = function() return true end
+    GameMenuFrame:Layout()
+    check("menu untouched in combat", GameMenuFrame.height, 300)
+    InCombatLockdown = inCombat
+    GameMenuFrame:Layout()
     local asked
     SlashCmdList.WHOWONTHAT = function(arg) asked = arg end
     SlashCmdList.MONRALIBRARIES("hub")
