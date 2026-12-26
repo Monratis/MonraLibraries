@@ -2541,8 +2541,9 @@ function Hub:AddOptionsEntry()
     open:SetPoint("TOP", sub, "BOTTOM", 0, -24)
     open:SetText("Open Monra Addons")
     open:SetScript("OnClick", function()
-        if SettingsPanel and HideUIPanel then HideUIPanel(SettingsPanel) end
+        -- (the game's settings are not closed from our code: that taints them. Ours opens over them)
         Hub:Open()
+        if Hub.frame then Hub.frame:Raise() end
     end)
     local category = Settings.RegisterCanvasLayoutCategory(page, NAME)
     Settings.RegisterAddOnCategory(category)

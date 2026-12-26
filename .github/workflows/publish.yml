@@ -37,6 +37,7 @@ jobs:
           lua tests/test_glow.lua
           lua tests/test_keyboard.lua
           lua tests/test_robust.lua
+          lua tests/test_popup.lua
           python3 tests/test_ah_data.py
 
   publish:

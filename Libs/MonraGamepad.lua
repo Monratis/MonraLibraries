@@ -509,12 +509,17 @@ end
 
 -- The game menu and the game's questions are answered with the pad, whatever of ours has it.
 local ASKING = { "GameMenuFrame", "StaticPopup1", "StaticPopup2", "StaticPopup3", "StaticPopup4",
-    "ReadyCheckFrame", "GuildInviteFrame", "MonraKeyboardFrame" }
+    "ReadyCheckFrame", "GuildInviteFrame", "MonraKeyboardFrame", "QuestTrackerProAsk" }
 local function GameAsks(frame)
     for _, name in ipairs(ASKING) do
         local window = _G[name]
         if window and window ~= frame and window.IsShown and window:IsShown() then return true end
     end
+    -- our own questions too; one question never yields to another (neither could be answered)
+    local popup = _G.MonraPopup
+    -- (Quest Buddy's box does not yield to them either, or with both up neither could be answered)
+    local own = frame and (frame.which or (frame.GetName and frame:GetName() == "QuestTrackerProAsk"))
+    if popup and popup.Asking and not own then return popup.Asking() end
     return false
 end
 
@@ -1010,7 +1015,9 @@ function G.AttachNav(frame, opts)
         if beside and holder ~= entry then return false end
         -- handed over by the player, the pad is ours (and a list opened from that panel's) even while a window of
         -- the game is open
-        if GameHasController(frame, holder ~= nil) then
+        -- (a question the player's own press brought up is answered over a window of the game, as its own are)
+        if GameHasController(frame, holder ~= nil or opts.question == true
+            or (frame.GetName and frame:GetName() == "QuestTrackerProAsk")) then
             HideRing()
             return false
         end

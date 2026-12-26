@@ -193,3 +193,8 @@
 
 - Opening the game menu in a fight no longer causes a blocked action: the Monra Addons button goes under the menu then.
 - The Lua error window keeps the whole stack of every error.
+
+## 1.4.1.31
+
+- Monra addons now ask their questions in windows of our own instead of the game's, which caused blocked actions (Esc, gamepad, action bar).
+- Opening Monra's settings from the game's no longer closes the game's settings for it.
