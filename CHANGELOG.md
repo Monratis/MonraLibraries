@@ -179,3 +179,8 @@
 - "Who does what" also finds addons it did not know: two that took over the same part of the game's screen are asked about, and nothing is turned off without your choice.
 - Two other addons doing the same job (nameplates, auction house and more) are asked about too.
 - With the Gamepad interface the "Who does what" window never opens by itself; a chat line says a question is waiting.
+
+## 1.4.1.28
+
+- Your own auction scan is no longer ignored in favour of older published prices: the prices now carry the time Blizzard read the auction house.
+- A data release with a missing or incomplete auction house is no longer published.
