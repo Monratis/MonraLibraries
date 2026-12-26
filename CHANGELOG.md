@@ -198,3 +198,7 @@
 
 - Monra addons now ask their questions in windows of our own instead of the game's, which caused blocked actions (Esc, gamepad, action bar).
 - Opening Monra's settings from the game's no longer closes the game's settings for it.
+
+## 1.4.1.32
+
+- Edit mode: blocks can offer their own buttons (rotate, reverse order) and be resized by dragging a corner or with a controller.
