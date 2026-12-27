@@ -42,7 +42,9 @@ class Data(unittest.TestCase):
                 return {"auctions": [{"item": {"id": 2}, "unit_price": 3}]}, EARLY
             return None, None  # (404)
 
-        houses, times, broken = quiet(ah_data.region_houses, "eu", {}, get)
+        # (fetched two hours after the older answer: the fixed dates would otherwise grow "over a day old")
+        with mock.patch.object(ah_data.time, "time", return_value=EARLY_AT + 7200):
+            houses, times, broken = quiet(ah_data.region_houses, "eu", {}, get)
         self.assertEqual(houses, {116: {"1": 5, "2": 3}})
         self.assertEqual(times, {116: EARLY_AT})  # the older of the two answers
         self.assertEqual(broken, sorted(ah_data.REQUIRED_HOUSES))  # none of them listed

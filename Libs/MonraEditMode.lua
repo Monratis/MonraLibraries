@@ -430,6 +430,23 @@ local function readout()
     end
 end
 
+local STRATA = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6,
+    FULLSCREEN_DIALOG = 7, TOOLTIP = 8 }
+
+-- A handle lies over its block, or the block takes the mouse and cannot be dragged. Over the game's Edit Mode the
+-- handle stays low (the game's panels on top) unless the block itself is higher.
+local function lift(handle, frame)
+    local strata, level = mode == "game" and "HIGH" or "DIALOG", 1
+    local ok, own = try(frame.GetFrameStrata, frame)
+    if ok and STRATA[own] and STRATA[own] >= STRATA[strata] then
+        local known, at = try(frame.GetFrameLevel, frame)
+        -- (room for what the block holds: its buttons sit a few levels above it)
+        strata, level = own, known and math.min((tonumber(at) or 0) + 20, 9000) or level
+    end
+    handle:SetFrameStrata(strata)
+    handle:SetFrameLevel(level)
+end
+
 local function place(entry)
     local handle = entry.handle
     local x, y, hw, hh = box(entry)
@@ -438,8 +455,7 @@ local function place(entry)
     handle:ClearAllPoints()
     handle:SetPoint("CENTER", UIParent, "CENTER", x, y)
     local on = entry == selected or (pick ~= nil and entry == pick.over)
-    -- over the game's Edit Mode its own panels stay on top
-    handle:SetFrameStrata(mode == "game" and "HIGH" or "DIALOG")
+    lift(handle, entry.frame)
     fill(handle.shade, on and "strong" or "panel", on and 0.85 or 0.7)
     for _, edge in ipairs(handle.edges) do fill(edge, on and "accent" or "border", 1) end
     handle:Show()

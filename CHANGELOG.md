@@ -207,3 +207,8 @@
 
 - The on-screen keyboard suggests words and has quick phrases. It learns the words you use; the hub can switch that off and forget them.
 - "Who does what" knows about controller addons.
+
+## 1.4.1.34
+
+- Edit mode: a window that lies high on the screen layers, such as Who Won That's "You won" message, can be dragged again, also in the game's Edit Mode.
+- The settings use the whole width of the window: the Help panel is gone, and a setting's description shows in a tooltip.

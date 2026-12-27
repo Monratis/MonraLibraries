@@ -1,6 +1,6 @@
 -- Monra Addons: the hub of Monratis' addons. A button in the Esc menu opens one window, made for mouse and keyboard
 -- first: the addons' emblems on top; for the picked one its painted page (a few main switches, its own window, what
--- happened last), and behind "All settings" its pages as tabs with a help panel beside them. A controller walks the
+-- happened last), and behind "All settings" its pages as tabs with a tooltip for each line. A controller walks the
 -- same window and gets its buttons drawn on it. An addon fills its pages with MonraHub:Register (see
 -- HubSettings.lua); one that did not (an older version) gets its description and a button to its own settings.
 local NAME = "Monra Addons"
@@ -54,9 +54,8 @@ MonraHub = Hub
 
 local WIDTH, HEIGHT = 1160, 780
 local LEFT = 32 -- where the content starts
-local BODY = 700 -- the lines of a page; the help stands beside them
-local WIDE = WIDTH - 2 * LEFT - 20 -- the most a page an addon draws itself can take (it has no help beside it)
-local HELP = WIDTH - 2 * LEFT - BODY - 24
+local BODY = WIDTH - 2 * LEFT - 20 -- the lines of a page: the whole window, the help is a tooltip
+local WIDE = BODY -- the most a page an addon draws itself can take
 local ROW = 44
 local HEAD = 54 -- the title, search and close
 local TOP = 114 -- with the row of addons under them
@@ -256,18 +255,25 @@ function Hub:Model(folder)
     return self.models[folder]
 end
 
--- what a line of a page does, in the panel beside the page (a page without one: the game's tooltip)
+-- what a line of a page does, in a tooltip above it
 local function help(widget, title, body)
-    widget:HookScript("OnEnter", function() Hub:Help(title, body) end)
+    widget:HookScript("OnEnter", function() Hub:Help(title, body, widget) end)
+    widget:HookScript("OnLeave", function() Hub:Help() end)
 end
 
-function Hub:Help(title, body)
-    local panel = self.frame and self.frame.help
-    if not panel then return end
-    panel.title:SetText(title or "Help")
-    panel.body:SetText(body and body ~= "" and body
-        or title and "No description."
-        or "Point at a setting to read what it does here.")
+-- Without arguments, or for a line with nothing to say: the tooltip of the last one goes away.
+function Hub:Help(title, body, owner)
+    if not GameTooltip then return end
+    if owner and title and body and body ~= "" then
+        self.helping = owner
+        GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+        GameTooltip:SetText(title, GOLD_TEXT[1], GOLD_TEXT[2], GOLD_TEXT[3])
+        GameTooltip:AddLine(body, 1, 1, 1, true)
+        GameTooltip:Show()
+    elseif self.helping then
+        if GameTooltip:IsOwned(self.helping) then GameTooltip:Hide() end
+        self.helping = nil
+    end
 end
 
 -- The list of a dropdown: one frame, shared by all of them.
@@ -474,6 +480,7 @@ function BUILD.dropdown(parent, row, width)
         end)
     end)
     b:SetPoint("RIGHT", -12, 0)
+    help(b, row.name, row.tooltip) -- (a control takes the mouse from its line: it says the same)
     local arrow = text(b, "GameFontHighlightSmall", STYLE.accent)
     arrow:SetPoint("RIGHT", -8, 0)
     arrow:SetText("v")
@@ -487,6 +494,7 @@ function BUILD.dropdown(parent, row, width)
         icon:SetTexture("Interface\\Common\\VoiceChat-Speaker")
         icon:SetSize(16, 16)
         icon:SetPoint("CENTER")
+        help(play, row.name, row.tooltip)
         f.preview = play
     end
     f.refresh = function()
@@ -548,6 +556,7 @@ function BUILD.slider(parent, row, width)
         show(value)
     end)
     slider:SetPoint("RIGHT", -62, 0)
+    help(slider, row.name, row.tooltip)
     f.control = slider
     f.refresh = function()
         local value = tonumber(row.setting:GetValue()) or range.min
@@ -564,6 +573,7 @@ function BUILD.button(parent, row, width)
         Hub:Refresh()
     end, true)
     b:SetPoint("RIGHT", -12, 0)
+    help(b, row.name, row.tooltip)
     f.control = b
     return f
 end
@@ -585,6 +595,7 @@ function BUILD.edit(parent, row, width)
         self:SetText(row.get() or "")
         self:ClearFocus()
     end)
+    help(box, row.name, row.tooltip)
     f.control = box
     f.refresh = function() box:SetText(row.get() or "") end
     return f
@@ -718,9 +729,12 @@ function BUILD.picture(parent, row, width)
         card:SetScript("OnClick", function() pick(card.value) end)
         card:SetScript("OnEnter", function()
             drawCard(card, row.setting:GetValue() == card.value, true)
-            Hub:Help(row.name, row.tooltip)
+            Hub:Help(row.name, row.tooltip, card)
         end)
-        card:SetScript("OnLeave", function() drawCard(card, row.setting:GetValue() == card.value) end)
+        card:SetScript("OnLeave", function()
+            drawCard(card, row.setting:GetValue() == card.value)
+            Hub:Help()
+        end)
         cards[i] = card
     end
 
@@ -875,7 +889,6 @@ function Hub:ShowPage(number)
     self.page = page
     frame.reset.sure = false
     frame.reset.label:SetText(Hub:ResetText())
-    frame.help:SetShown(page and not page.canvas and true or false)
     self:Help()
     for i, tab in ipairs(frame.pageTabs) do
         local on = i == number
@@ -1360,11 +1373,10 @@ function Hub:Select(index, view)
 
     local below = TOP + BANNER + self:LayTabs(not home and model and model.pages or {})
     frame.scroll:SetPoint("TOPLEFT", LEFT, -below - 10)
-    frame.help:SetPoint("TOPLEFT", LEFT + BODY + 24, -below - 10)
     if home then
         if self.page and self.page.frame then self.page.frame:Hide() end
         self.page = nil
-        frame.help:Hide()
+        self:Help()
         frame.thumb:Hide()
         frame.track:Hide()
         frame.more:Hide()
@@ -1474,7 +1486,7 @@ function Hub:Jump(result)
     self.frame.scroll:SetVerticalScroll(math.min(limit, math.max(0, widget.y - ROW)))
     self:PlaceThumb()
     fill(widget.bg, STYLE.accent, 0.25)
-    self:Help(row.name, row.tooltip)
+    self:Help(row.name, row.tooltip, widget)
 end
 
 -- the name with the typed words in the accent colour
@@ -2068,11 +2080,12 @@ function Hub:BuildGamepad(f)
                 f.reset.sure = false
                 f.reset.label:SetText(Hub:ResetText())
             end
+            if navZone ~= "page" then Hub:Help() end -- off the lines: their tooltip goes
             if navZone == "page" then
                 pageIdx = idx
                 scrollToRow(item)
-                -- the panel follows the controller as it follows the mouse
-                if item.row then Hub:Help(item.row.name, item.row.tooltip) end
+                -- the tooltip follows the controller as it follows the mouse
+                if item.row then Hub:Help(item.row.name, item.row.tooltip, item) else Hub:Help() end
             elseif navZone == "top" and Hub.selected ~= idx then
                 Hub:Select(idx)
             end
@@ -2187,6 +2200,7 @@ function Hub:BuildGamepad(f)
     end)
 
     MonraGamepad.OnStyleChanged(function()
+        Hub:Help()
         Hub:SyncFooter()
         if f:IsShown() then
             Hub:Refresh() -- the module lines say what the pad does
@@ -2265,7 +2279,10 @@ function Hub:Build()
     background(f, STYLE.bg, 1) -- solid: a window open behind would show through the text
     outline(f, GOLD, 1)
     f:Hide()
-    f:HookScript("OnHide", function() Hub:AskReload() end)
+    f:HookScript("OnHide", function()
+        Hub:Help()
+        Hub:AskReload()
+    end)
     table.insert(UISpecialFrames, "MonraHubFrame") -- Esc closes it
 
     -- the header in two rows: the name with search and close, then the addons as tabs, as games lay out their menus
@@ -2418,6 +2435,7 @@ function Hub:Build()
     f.scroll:EnableMouseWheel(true)
     f.scroll:SetScript("OnMouseWheel", function(self, delta)
         if Hub.menu then Hub.menu:Hide() end
+        Hub:Help() -- (the line under a tooltip moves away)
         local body = Hub.page and Hub.page.frame
         local limit = math.max(0, (body and body:GetHeight() or 0) - self:GetHeight())
         self:SetVerticalScroll(math.max(0, math.min(limit, self:GetVerticalScroll() - delta * ROW * 2)))
@@ -2441,23 +2459,6 @@ function Hub:Build()
     f.thumb = f:CreateTexture(nil, "OVERLAY")
     f.thumb:SetWidth(4)
     fill(f.thumb, STYLE.accent, 0.6)
-
-    local panel = CreateFrame("Frame", nil, f)
-    panel:SetPoint("TOPLEFT", LEFT + BODY + 24, -TOP - BANNER - TAB - 16)
-    panel:SetPoint("BOTTOMRIGHT", -LEFT, FOOT + 8)
-    background(panel, STYLE.panel, 0.7)
-    outline(panel, GOLD, 0.5)
-    panel.title = text(panel, "GameFontNormalLarge", GOLD_TEXT)
-    panel.title:SetPoint("TOPLEFT", 18, -16)
-    panel.title:SetWidth(HELP - 36)
-    panel.title:SetWordWrap(true)
-    panel.body = text(panel, "GameFontHighlight", STYLE.text)
-    panel.body:SetPoint("TOPLEFT", panel.title, "BOTTOMLEFT", 0, -12)
-    panel.body:SetWidth(HELP - 36)
-    panel.body:SetWordWrap(true)
-    panel.body:SetSpacing(6) -- lines a half apart, as the accessibility guides ask
-    panel:Hide()
-    f.help = panel
 
     -- the news under an addon's page
     local ribbon = CreateFrame("Frame", nil, f)
