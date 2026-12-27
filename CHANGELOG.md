@@ -217,3 +217,9 @@
 
 - The on-screen keyboard no longer pops up when the chat is opened from a real keyboard, and closes when you type.
 - Controller: Edit UI can be reached from the front page of Monra Addons.
+
+## 1.4.1.36
+
+- Controller: Monra windows leave the pad to the game while a game panel, the radial menu or a game popup has it, and hidden leftovers no longer block them.
+- The on-screen keyboard opens above the chat and stays where you drag it (until a reload).
+- On an English client the keyboard suggests English words and quick phrases; the Polish letters stay.

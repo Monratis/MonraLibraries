@@ -172,6 +172,13 @@ GetLocale = function() return "deDE" end
 check("as the game: German", K.Language(), "de")
 GetLocale = function() return "enGB" end
 check("an English client keeps Polish letters", K.Language(), "pl")
+K.SetLanguage("auto")
+check("auto on English client uses English quick phrases", K.Suggestions("")[1] and K.Suggestions("")[1].text, "Thanks!")
+local autoEn = K.Suggestions("th")
+check("auto on English client predicts English words", autoEn[1] and autoEn[1].kind, "word")
+check("auto on English client matches English word first", autoEn[1] and autoEn[1].text:lower():sub(1, 2), "th")
+local autoPl = K.Suggestions("dzi")
+check("auto on English client does not suggest Polish dict words", #autoPl, 0)
 GetLocale = function() return "koKR" end
 check("Korean gets English letters", K.Language(), "en")
 for _, language in ipairs(K.LANGUAGES) do
@@ -292,6 +299,45 @@ K.Press("type")
 check("after a suggestion the highlight waits on space", K.Focused().id, "space")
 check("an address is not learned", #K.Suggestions("someon"), 0)
 K.Close()
+
+-- Anchors above the chat frame when coordinates are available
+do
+    local savedPoint
+    local oldGetPoint = MonraKeyboardFrame.SetPoint
+    local oldSetPoint = MonraKeyboardFrame.SetPoint
+    MonraKeyboardFrame.SetPoint = function(self, ...)
+        savedPoint = { ... }
+        return oldSetPoint(self, ...)
+    end
+    MonraKeyboardFrame.GetWidth = function() return 520 end
+    MonraKeyboardFrame.GetHeight = function() return 330 end
+    MonraKeyboardFrame.GetEffectiveScale = function() return 1 end
+    UIParent.GetWidth = function() return 1920 end
+    UIParent.GetHeight = function() return 1080 end
+    UIParent.GetEffectiveScale = function() return 1 end
+    local chat = widget("ScrollingMessageFrame", "ChatFrame1")
+    chat.GetLeft = function() return 12 end
+    chat.GetTop = function() return 240 end
+    chat.GetEffectiveScale = function() return 1 end
+    DEFAULT_CHAT_FRAME = chat
+    SELECTED_CHAT_FRAME = chat
+    K.Close()
+    K.Open({ type = "SAY" })
+    check("keyboard anchors BOTTOMLEFT above chat", savedPoint and savedPoint[1], "BOTTOMLEFT")
+    check("keyboard x matches chat left", savedPoint and savedPoint[4], 12)
+    check("keyboard y sits above chat top", savedPoint and savedPoint[5], 250)
+    -- Tab above chat lifts keyboard higher
+    local tab = widget("Button", "ChatFrame1Tab")
+    tab.GetLeft = function() return 12 end
+    tab.GetTop = function() return 270 end
+    tab.GetEffectiveScale = function() return 1 end
+    K.Close()
+    K.Open({ type = "SAY" })
+    check("keyboard clears chat tab bar", savedPoint and savedPoint[5], 280)
+    MonraKeyboardFrame.SetPoint = oldGetPoint
+    K.Close()
+    ChatFrame1, ChatFrame1Tab, DEFAULT_CHAT_FRAME, SELECTED_CHAT_FRAME = nil, nil, nil, nil
+end
 
 K.SetLanguage("auto")
 

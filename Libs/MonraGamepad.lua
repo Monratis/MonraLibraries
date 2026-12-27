@@ -523,6 +523,61 @@ local function GameAsks(frame)
     return false
 end
 
+-- True when a Blizzard panel or binding set (excluding stale sets left behind by hidden windows) currently owns
+-- the controller. Shared by AttachNav, Paddles (PADBACK -> World Map), and QuickWheel.
+local function IsVisibleSafe(obj)
+    if type(obj) ~= "table" then return false end
+    if type(obj.IsForbidden) == "function" then
+        local okF, forbidden = pcall(obj.IsForbidden, obj)
+        if not okF or forbidden then return false end
+    end
+    if type(obj.IsVisible) == "function" then
+        local okV, vis = pcall(obj.IsVisible, obj)
+        return okV and vis == true
+    end
+    if type(obj.IsShown) == "function" then
+        local okS, shown = pcall(obj.IsShown, obj)
+        return okS and shown == true
+    end
+    return false
+end
+
+local function IsStaleBindingSet(set)
+    if type(set) ~= "table" or type(set.name) ~= "string" then return false end
+    if set.name:find("^GamepadPopupHandlerBindings") then
+        local mode = _G.GamepadMode
+        local popups = type(mode) == "table" and mode.PopupHandler
+        local active = type(popups) == "table" and popups.activePopup
+        return not IsVisibleSafe(active)
+    end
+    if set.name:find("^FrameControlsManager") then
+        local controls = _G.GamepadMode and _G.GamepadMode.FrameControlsManager
+        return type(controls) ~= "table" or not IsVisibleSafe(controls.focusedFrame)
+    end
+    if set.name:find("^CompactRaidFrameManager_%d") then
+        return not IsVisibleSafe(_G.CompactRaidFrameManager)
+    end
+    if set.name:find("^SmartNavigationBindings") then
+        local nav = _G.SmartNavigation
+        local info = type(nav) == "table" and nav.activeInfo
+        return type(info) ~= "table" or not IsVisibleSafe(info.frame)
+    end
+    return false
+end
+
+local function HasActiveGameBindingSet()
+    local shared = _G.GamepadSharedUtility
+    local manager = type(shared) == "table" and shared.InputBindingManager
+    local stack = type(manager) == "table" and manager.bindingSetStack
+    if type(stack) ~= "table" then return false end
+    for i = 1, #stack do
+        -- sets the game treats as core live beside its ordinary buttons (in a group the raid manager keeps one up)
+        local set = stack[i]
+        if type(set) == "table" and not set.treatBindsAsCore and not IsStaleBindingSet(set) then return true end
+    end
+    return false
+end
+
 -- True while one of the game's own menus or panels has the controller: ours must not take its buttons.
 -- handed: the player passed the pad to a panel of ours, so another window of the game having it does not count;
 -- the game menu and its questions still do.
@@ -530,13 +585,20 @@ local function GameHasController(frame, handed)
     local ok, taken = pcall(function()
         if GameAsks(frame) then return true end
         if handed then return false end
+        if IsVisibleSafe(_G.GamepadRadial) then return true end
         local controls = _G.GamepadMode and _G.GamepadMode.FrameControlsManager
-        if not (controls and controls.isUIFocused) then return false end
-        local active = controls:GetActiveFrame()
-        return active ~= nil and active ~= frame and active:IsShown() and true or false
+        if controls and controls.isUIFocused then
+            local active = controls:GetActiveFrame()
+            if active ~= nil and active ~= frame and IsVisibleSafe(active) then return true end
+        end
+        if HasActiveGameBindingSet() then return true end
+        return false
     end)
     return ok and taken == true
 end
+
+G.IsGameUIFocused = GameHasController
+G.IsVisibleSafe = IsVisibleSafe
 
 -- ---- opts.auto: find the window's own buttons, sliders and boxes, so a window needs no list of them ----
 
@@ -898,7 +960,7 @@ function G.AttachNav(frame, opts)
         if name == bound then return end
         _G.ClearOverrideBindings(helper)
         bound = name
-        if name then _G.SetOverrideBindingClick(helper, true, secureKey, name) end
+        if name then _G.SetOverrideBindingClick(helper, true, secureKey, name, "LeftButton") end
     end
 
     -- While the panel has the pad its button comes and goes by itself: poll gently, and only then.

@@ -1710,7 +1710,7 @@ Hub:Register("MonraLibraries", function(api)
                 local list = S.CreateControlTextContainer()
                 for _, language in ipairs(MonraKeyboard.LANGUAGES) do list:Add(language[1], language[2]) end
                 return list:GetData()
-            end, "The letters on the on-screen keyboard. As the game: after the language of your client (an English one gives Polish letters, as the game has no Polish client).")
+            end, "The letters on the on-screen keyboard. As the game: after the language of your client (an English one keeps Polish letters, while suggestions and quick phrases stay in English).")
         S.CreateCheckbox(category, S.RegisterProxySetting(category, "MONRA_KEYBOARD_LEARN", S.VarType.Boolean,
             "Keyboard learns my words", true, MonraKeyboard.Learns, MonraKeyboard.SetLearns),
             "Words you send from the on-screen keyboard come up as suggestions. Whispers and officer chat are never learned from. Stored only on this computer.")

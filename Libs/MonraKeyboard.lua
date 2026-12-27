@@ -70,6 +70,17 @@ function K.Language()
     return LOCALES[GetLocale and GetLocale() or ""] or "en"
 end
 
+-- Word predictions and quick phrases follow the player's explicit choice, or the client's real language on "auto"
+-- (an English client gets English suggestions even though its keyboard keeps Polish letters).
+local SUGGEST_LOCALES = { enUS = "en", enGB = "en", deDE = "de", frFR = "fr", esES = "es", esMX = "es",
+    itIT = "it", ptBR = "pt", ptPT = "pt", ruRU = "ru" }
+
+local function suggestionLanguage()
+    local choice = K.LanguageChoice()
+    if choice ~= "auto" then return choice end
+    return SUGGEST_LOCALES[GetLocale and GetLocale() or ""] or "en"
+end
+
 local function upper(key)
     local a, b = key:byte(1, 2)
     if not b then return key:upper() end
@@ -221,7 +232,7 @@ K.LearnWords = learnWords
 local function quickPhrases()
     local custom = MonraLibrariesDB and MonraLibrariesDB.quickPhrases
     if type(custom) == "table" and #custom > 0 then return custom end
-    local lang = K.Language()
+    local lang = suggestionLanguage()
     return PHRASES[lang] or PHRASES.en
 end
 K.QuickPhrases = quickPhrases
@@ -264,8 +275,8 @@ function K.Suggestions(current)
     if type(tName) == "string" and #tName > #prefix and utf8lower(tName):sub(1, #low) == low then
         push(tName, "word")
     end
-    -- 3. Built-in vocabulary (selected language first, then English fallback).
-    local lang = K.Language()
+    -- 3. Built-in vocabulary (suggestion language first, then English fallback).
+    local lang = suggestionLanguage()
     for _, w in ipairs(DICT[lang] or DICT.en) do
         if #w > #prefix and utf8lower(w):sub(1, #low) == low then push(w, "word") end
     end
@@ -278,6 +289,8 @@ function K.Suggestions(current)
 end
 
 local frame, owner, ring
+local moved, anchorBox = false, nil
+local CHAT_GAP = 10
 local rows = {}       -- rows[r] = { button, ... }, the suggestion row is 1, key rows 2..6, bottom controls 7
 local suggestBar = {} -- the 4 suggestion / quick-phrase buttons
 local suggestions = {}
@@ -704,7 +717,10 @@ local function build()
     frame:SetMovable(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    frame:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        moved = true
+    end)
     local bg = frame:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     MonraTheme.Fill(bg, style.bg)
@@ -823,16 +839,67 @@ local function build()
     if MonraScale then MonraScale.Register(frame) end
 end
 
+local function frameBounds(f)
+    if not (f and f.IsShown and f:IsShown() and f.GetLeft and f.GetTop and f.GetEffectiveScale) then return nil end
+    local l, t, s = f:GetLeft(), f:GetTop(), f:GetEffectiveScale()
+    if type(l) ~= "number" or type(t) ~= "number" or type(s) ~= "number" or s <= 0 then return nil end
+    return l, t, s
+end
+
+-- Anchors the keyboard above the chat frame (including its tabs, top edit box and Monra UI panel) while staying
+-- on screen, converting through effective scales so MonraScale never offsets it.
+local function placeAboveChat(box)
+    if not (frame and UIParent and UIParent.GetEffectiveScale) then return end
+    local uiScale = UIParent:GetEffectiveScale()
+    local frameScale = frame:GetEffectiveScale()
+    if type(uiScale) ~= "number" or uiScale <= 0 or type(frameScale) ~= "number" or frameScale <= 0 then return end
+    if not (box and box.IsShown and box:IsShown()) then box = nil end
+    local chat = (box and box.chatFrame) or _G.SELECTED_CHAT_FRAME or _G.DEFAULT_CHAT_FRAME or _G.ChatFrame1
+    local left, top
+    local function include(f)
+        local l, t, s = frameBounds(f)
+        if not l then return end
+        local ul, ut = l * s / uiScale, t * s / uiScale
+        if not left or ul < left then left = ul end
+        if not top or ut > top then top = ut end
+    end
+    include(chat)
+    local name = chat and chat.GetName and chat:GetName()
+    if type(name) == "string" then
+        include(_G[name .. "Tab"])
+        include(_G[name .. "EditBox"])
+    end
+    include(box)
+    if chat and (chat == _G.ChatFrame1 or chat.isDocked) then include(_G.MonraUI_ChatBlock) end
+    if not (left and top) then
+        frame:ClearAllPoints()
+        frame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 190)
+        return
+    end
+    local w, h = frame:GetWidth(), frame:GetHeight()
+    local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
+    local x, y = left, top + CHAT_GAP
+    if type(w) == "number" and type(h) == "number" and type(sw) == "number" and type(sh) == "number" then
+        local fw, fh = w * frameScale / uiScale, h * frameScale / uiScale
+        x = math.max(0, math.min(x, math.max(0, sw - fw)))
+        y = math.max(0, math.min(y, math.max(0, sh - fh)))
+    end
+    frame:ClearAllPoints()
+    frame:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x * uiScale / frameScale, y * uiScale / frameScale)
+end
+
 function K.IsOpen() return frame ~= nil and frame:IsShown() end
 
-function K.Open(wanted)
+function K.Open(wanted, box)
     if padStyle() and inCombat() then
         say("the keyboard cannot take the controller in a fight.")
         return false
     end
+    if box ~= nil then anchorBox = box end
     if not frame then build() end
     choose(wanted or channel)
     frame:Show()
+    if not moved then placeAboveChat(anchorBox) end
     if padStyle() then bind() end
     refresh()
     marks()
@@ -921,7 +988,7 @@ function K.OnChatFocus(box)
     -- a frame later: the game has then bound its own chat buttons, and ours go on top
     C_Timer.After(0.05, function()
         if typed == before and not K.IsOpen() and padStyle() and not inCombat() and box:HasFocus() then
-            K.Open(channelOf(box))
+            K.Open(channelOf(box), box)
         end
     end)
 end

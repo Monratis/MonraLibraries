@@ -239,7 +239,38 @@ do
     local panel = { IsShown = function() return true end }
     _G.GamepadMode = { FrameControlsManager = { isUIFocused = true, GetActiveFrame = function() return panel end } }
     check("game panel keeps its buttons", nav.HandleButton("PADDUP"), false)
+    -- Hidden parent: IsShown=true, IsVisible=false -> does NOT block
+    panel.IsVisible = function() return false end
+    check("hidden-parent panel does not block", nav.HandleButton("PADDUP"), true)
+    -- Forbidden panel: safely ignored
+    panel.IsForbidden = function() return true end
+    panel.IsVisible = function() return true end
+    check("forbidden panel safely ignored", nav.HandleButton("PADDUP"), true)
     _G.GamepadMode = nil
+
+    -- GamepadRadial (Start menu) is not in FrameControlsManager but still owns the controller
+    _G.GamepadRadial = { IsShown = function() return true end, IsVisible = function() return true end }
+    check("GamepadRadial keeps its buttons", nav.HandleButton("PAD2"), false)
+    _G.GamepadRadial = nil
+
+    -- InputBindingManager.bindingSetStack: live set blocks, stale sets do not
+    _G.GamepadSharedUtility = { InputBindingManager = { bindingSetStack = { { name = "LootFrame_1" } } } }
+    check("active game binding set keeps its buttons", nav.HandleButton("PAD2"), false)
+    _G.GamepadSharedUtility = { InputBindingManager = { bindingSetStack = {
+        { name = "CompactRaidFrameManagerExpand_12", treatBindsAsCore = true } } } }
+    check("a core-like set (raid manager in a group) does not block", nav.HandleButton("PADDUP"), true)
+    _G.GamepadSharedUtility = { InputBindingManager = { bindingSetStack = { { name = "SmartNavigationBindings_3" } } } }
+    _G.SmartNavigation = { activeInfo = { frame = { IsVisible = function() return false end } } }
+    check("stale SmartNavigationBindings does not block", nav.HandleButton("PADDUP"), true)
+    _G.SmartNavigation = nil
+    _G.GamepadSharedUtility = { InputBindingManager = { bindingSetStack = { { name = "FrameControlsManagerFallthroughCatcherBindings" } } } }
+    _G.GamepadMode = { FrameControlsManager = { focusedFrame = { IsVisible = function() return false end } } }
+    check("stale FrameControlsManager set does not block", nav.HandleButton("PADDUP"), true)
+    _G.GamepadSharedUtility = { InputBindingManager = { bindingSetStack = { { name = "GamepadPopupHandlerBindings_1" } } } }
+    _G.GamepadMode = { PopupHandler = { activePopup = { IsVisible = function() return false end } } }
+    check("stale GamepadPopupHandlerBindings does not block", nav.HandleButton("PADDUP"), true)
+    _G.GamepadMode = nil
+    _G.GamepadSharedUtility = nil
 
     items = {}
     check("A with nothing to press reaches the game", nav.HandleButton("PAD1"), false)
