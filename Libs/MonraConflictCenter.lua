@@ -25,7 +25,7 @@
 -- The center asks on its own about an EllesmereUI module and a whole addon made for the same job (MODULE_PAIRS).
 -- Automatic rows of several addons about the same feature and owner are shown as one line.
 -- Contract: D:\ai\INTEGRATION_CONTRACT.md, "Conflict handling".
-local MINOR = 11
+local MINOR = 12
 
 local old = _G.MonraConflictCenter
 if type(old) == "table" and (tonumber(old.minor) or 0) >= MINOR then return end
@@ -87,6 +87,7 @@ local STRINGS = {
         f_buffs = "Buffs",
         seen = "%s also takes this part of the game's screen over. Turning it off stops everything else it does too.",
         f_auctions = "Auction house",
+        f_controller = "Controller and gamepad",
     },
     deDE = {
         title = "Wer macht was",
@@ -125,6 +126,7 @@ local STRINGS = {
         f_buffs = "Buffs",
         seen = "%s übernimmt diesen Teil der Spieloberfläche ebenfalls. Abschalten beendet auch alles andere, was es tut.",
         f_auctions = "Auktionshaus",
+        f_controller = "Controller und Gamepad",
     },
     frFR = {
         title = "Qui fait quoi",
@@ -163,6 +165,7 @@ local STRINGS = {
         f_buffs = "Améliorations",
         seen = "%s remplace aussi cette partie de l'interface du jeu. Le désactiver arrête aussi tout le reste.",
         f_auctions = "Hôtel des ventes",
+        f_controller = "Manette",
     },
     esES = {
         title = "Quién hace qué",
@@ -201,6 +204,7 @@ local STRINGS = {
         f_buffs = "Beneficios",
         seen = "%s también ocupa esta parte de la pantalla del juego. Desactivarlo detiene además todo lo demás que hace.",
         f_auctions = "Casa de subastas",
+        f_controller = "Mando",
     },
     itIT = {
         title = "Chi fa cosa",
@@ -239,6 +243,7 @@ local STRINGS = {
         f_buffs = "Benefici",
         seen = "%s occupa anch'esso questa parte dello schermo di gioco. Disattivarlo ferma anche tutto il resto.",
         f_auctions = "Casa d'aste",
+        f_controller = "Controller",
     },
     ptBR = {
         title = "Quem faz o quê",
@@ -277,6 +282,7 @@ local STRINGS = {
         f_buffs = "Bônus",
         seen = "%s também assume esta parte da tela do jogo. Desativá-lo para tudo o mais que ele faz.",
         f_auctions = "Casa de leilões",
+        f_controller = "Controle",
     },
     ruRU = {
         title = "Кто что делает",
@@ -315,6 +321,7 @@ local STRINGS = {
         f_buffs = "Баффы",
         seen = "%s тоже заменяет эту часть интерфейса игры. Отключение прекратит и всё остальное, что он делает.",
         f_auctions = "Аукцион",
+        f_controller = "Контроллер",
     },
     koKR = {
         title = "누가 무엇을 하나",
@@ -353,6 +360,7 @@ local STRINGS = {
         f_buffs = "버프",
         seen = "%s도 게임 화면의 이 부분을 대신합니다. 끄면 다른 기능도 모두 멈춥니다.",
         f_auctions = "경매장",
+        f_controller = "컨트롤러",
     },
     zhCN = {
         title = "谁来做什么",
@@ -391,6 +399,7 @@ local STRINGS = {
         f_buffs = "增益效果",
         seen = "%s 也接管了游戏界面的这一部分。关闭它会让它的其他功能一并停止。",
         f_auctions = "拍卖行",
+        f_controller = "手柄",
     },
     zhTW = {
         title = "誰來做什麼",
@@ -429,6 +438,7 @@ local STRINGS = {
         f_buffs = "增益效果",
         seen = "%s 也接管了遊戲介面的這一部分。關閉它會讓它的其他功能一併停止。",
         f_auctions = "拍賣場",
+        f_controller = "手把",
     },
     plPL = {
         title = "Kto co robi",
@@ -467,6 +477,7 @@ local STRINGS = {
         f_buffs = "Buffy",
         seen = "%s też przejmuje tę część ekranu gry. Wyłączenie zatrzyma też wszystko inne, co robi.",
         f_auctions = "Dom aukcyjny",
+        f_controller = "Kontroler i gamepad",
     },
 }
 STRINGS.esMX = STRINGS.esES
@@ -677,21 +688,27 @@ local MODULE_PAIRS = {
     { id = "nameplates", label = "f_nameplates", module = "EllesmereUINameplates",
         rivals = { "Plater", "Platynator", "Kui_Nameplates", "TidyPlates_ThreatPlates", "ThreatPlates", "NeatPlates",
             "TidyPlates" } },
-    { id = "meters", label = "f_meters", module = "EllesmereUIDamageMeters", rivals = { "Details", "Skada", "Recount" } },
+    { id = "meters", label = "f_meters", module = "EllesmereUIDamageMeters",
+        rivals = { "Details", "Skada", "Recount", "ControllerForever_Meter" } },
     { id = "unitframes", label = "f_unitframes", module = "EllesmereUIUnitFrames",
         rivals = { "ShadowedUnitFrames", "PitBull4", "Stuf", "UnhaltedUnitFrames" } },
     { id = "raidframes", label = "f_raidframes", module = "EllesmereUIRaidFrames",
         rivals = { "Cell", "Grid2", "VuhDo", "HealBot" } },
-    { id = "actionbars", label = "f_actionbars", module = "EllesmereUIActionBars", rivals = { "Bartender4", "Dominos" } },
+    { id = "actionbars", label = "f_actionbars", module = "EllesmereUIActionBars",
+        rivals = { "Bartender4", "Dominos", "ConsolePort_Bar", "DeckUI" } },
     { id = "chat", label = "f_chat", module = "EllesmereUIChat", rivals = { "Prat-3.0", "Chattynator" } },
     { id = "minimap", label = "f_minimap", module = "EllesmereUIMinimap", rivals = { "SexyMap", "BasicMinimap" } },
     { id = "tracker", label = "f_tracker", module = "EllesmereUIQuestTracker", rivals = { "!KalielsTracker" } },
     { id = "bags", label = "f_bags", module = "EllesmereUIBags",
-        rivals = { "Bagnon", "Baganator", "AdiBags", "ArkInventory", "BetterBags", "Combuctor", "Sorted" } },
+        rivals = { "Bagnon", "Baganator", "AdiBags", "ArkInventory", "BetterBags", "Combuctor", "Sorted",
+            "ControllerForever_Bags", "ControllerCompanion_Bags" } },
     -- (the filter works inside the game's window, LFGForever has its own: not two of one thing)
     { id = "groupfinder", label = "f_groupfinder", module = "EllesmereUIGroupFinder",
         rivals = { "PremadeGroupsFilter", "LFGForever" }, apart = true },
-    { id = "auctions", label = "f_auctions", rivals = { "Auctionator", "AuctionMaster" } },
+    { id = "auctions", label = "f_auctions",
+        rivals = { "Auctionator", "AuctionMaster", "ControllerForever_AuctionHouse", "ControllerCompanion_Auction" } },
+    { id = "controller", label = "f_controller",
+        rivals = { "ControllerForever", "ConsolePort", "EasyController", "DeckKit" } },
 }
 C.MODULE_PAIRS = MODULE_PAIRS
 
@@ -701,6 +718,20 @@ local SHORT = {
     ["!KalielsTracker"] = "Kaliel's Tracker", ["Prat-3.0"] = "Prat", ["Kui_Nameplates"] = "KuiNameplates",
     TidyPlates_ThreatPlates = "Threat Plates", ThreatPlates = "Threat Plates", Details = "Details!",
     ShadowedUnitFrames = "Shadowed UF",
+    ControllerForever = "Controller Forever",
+    ControllerForever_Bags = "Controller Forever Bags",
+    ControllerForever_AuctionHouse = "Controller Forever AH",
+    ControllerForever_WindowSkins = "Controller Forever Skins",
+    ControllerForever_Meter = "Controller Forever Meter",
+    ControllerForever_LootRoll = "Controller Forever Loot",
+    ConsolePort = "ConsolePort",
+    ConsolePort_Bar = "ConsolePort Bar",
+    EasyController = "Easy Controller",
+    ControllerCompanion = "Controller Companion",
+    ControllerCompanion_Bags = "Controller Companion Bags",
+    ControllerCompanion_Auction = "Controller Companion AH",
+    DeckUI = "DeckUI",
+    DeckKit = "DeckKit",
 }
 
 local function ShortName(folder)

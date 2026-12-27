@@ -161,12 +161,110 @@ while K.Text() ~= "" do K.Press("back") end
 K.Close()
 K.Open()
 while K.Focused().value ~= "й" do
-    if K.Focused().id or K.Focused().value:match("%d") then K.Press("DOWN") else K.Press("LEFT") end
+    if K.Focused().id or K.Focused().suggestIndex or K.Focused().value:match("%d") then K.Press("DOWN") else K.Press("LEFT") end
 end
 type_({ "shift", "type", "type" })
 check("Cyrillic, with its capital", K.Text(), "Йй")
 type_({ "symbols" })
 check("Russian has a Latin page", K.Focused().value, "q")
+-- Word prediction & quick phrases
+K.SetLanguage("en")
+local emptyPhrases = K.Suggestions("")
+check("empty line shows 4 quick phrases", #emptyPhrases, 4)
+check("empty line returns phrase entries", emptyPhrases[1] and emptyPhrases[1].kind, "phrase")
+
+local dictMatch = K.Suggestions("th")
+check("prefix 'th' returns word suggestion", dictMatch[1] and dictMatch[1].kind, "word")
+check("suggestion matches prefix 'th'", dictMatch[1] and dictMatch[1].text:lower():sub(1, 2), "th")
+
+K.LearnWords("Thunderbluff! http://example.com a")
+local learned = K.Suggestions("Thun")
+check("learned word count", #learned, 1)
+check("learned word prioritized and stripped", learned[1] and learned[1].text, "Thunderbluff")
+local noUrl = K.Suggestions("http")
+check("URLs are not learned", #noUrl, 0)
+
+-- Polish vocabulary
+K.SetLanguage("pl")
+local plPhrases = K.Suggestions("")
+check("Polish quick phrases", plPhrases[1] and plPhrases[1].text, "Dzięki!")
+local plWords = K.Suggestions("dzi")
+local foundDzieki = false
+for _, entry in ipairs(plWords) do
+    if entry.text:lower():sub(1, 3) == "dzi" then foundDzieki = true end
+end
+check("Polish word prediction finds 'dzi'", foundDzieki, true)
+
+-- UTF-8 Polish lowercase matching and deduplication
+K.SetLanguage("pl")
+K.LearnWords("Świetnie")
+K.LearnWords("świetnie")
+local swMatches = K.Suggestions("św")
+check("UTF-8 Polish prefix 'św' matches learned 'świetnie'", swMatches[1] and swMatches[1].text, "świetnie")
+local swCount = 0
+for _, entry in ipairs(swMatches) do
+    if entry.text == "Świetnie" or entry.text == "świetnie" then swCount = swCount + 1 end
+end
+check("UTF-8 Polish case variants deduplicated", swCount, 1)
+
+-- AcceptSuggestion replaces trailing prefix or fills a quick phrase
+K.SetLanguage("en")
+K.Open({ type = "SAY" })
+for _ = 1, 20 do
+    if K.Text() == "" then break end
+    K.Press("back")
+end
+check("accepting quick phrase succeeds", K.AcceptSuggestion(1), true)
+check("quick phrase fills text directly", K.Text(), "Thanks!")
+for _ = 1, 20 do
+    if K.Text() == "" then break end
+    K.Press("back")
+end
+K.LearnWords("Zeppelin")
+K.Close()
+local zMatch = K.Suggestions("go to zep")
+check("matches only last word in sentence", zMatch[1] and zMatch[1].text, "Zeppelin")
+
+-- the highlight follows when the suggestion row disappears under it
+K.Open({ type = "SAY" })
+while K.Text() ~= "" do K.Press("back") end
+K.Press("type")
+K.LearnWords("Zeppelin")
+local marked
+MonraGamepad.MarkButton = function(widget, key) if key then marked = widget elseif marked == widget then marked = nil end end
+pad = true
+while K.Text() ~= "" do K.Press("back") end
+K.Press("type")
+K.Press("UP")
+for _ = 1, 4 do
+    if K.Focused().suggestIndex then break end
+    K.Press("UP")
+end
+K.Press("space")
+check("the mark follows the highlight when suggestions go", marked, K.Focused())
+pad = false
+K.LearnWords("someone@mail.com")
+K.LearnWords("hunter2secret")
+check("a word with a digit is not learned", #K.Suggestions("hunter"), 0)
+K.SetLearns(false)
+K.LearnWords("Quokka")
+check("learning off: nothing learned or shown", #K.Suggestions("Quokk") + #K.Suggestions("Zeppeli"), 0)
+K.SetLearns(true)
+check("nothing was learned while off", #K.Suggestions("Quokk"), 0)
+K.ForgetWords()
+check("forgotten", #K.Suggestions("Zeppeli"), 0)
+K.LearnWords("Zeppelin")
+while K.Text() ~= "" do K.Press("back") end
+K.Press("UP")
+for _ = 1, 6 do
+    if K.Focused().suggestIndex then break end
+    K.Press("UP")
+end
+K.Press("type")
+check("after a suggestion the highlight waits on space", K.Focused().id, "space")
+check("an address is not learned", #K.Suggestions("someon"), 0)
+K.Close()
+
 K.SetLanguage("auto")
 
 if failed > 0 then os.exit(1) end

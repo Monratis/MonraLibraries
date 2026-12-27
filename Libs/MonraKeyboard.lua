@@ -16,6 +16,8 @@ MonraKeyboard = K
 local KEY_W, KEY_H, GAP, PAD = 46, 38, 4, 12
 local COLS = 10 -- of the usual row, which sets the window's width; a row with more has narrower keys
 local MOST = 12
+local SUGGEST_H, SUGGEST_COUNT = 26, 4
+local MAX_WORDS = 200
 local LIMIT = 255 -- the game's longest message, in bytes
 local REPEAT_AFTER, REPEAT_EVERY = 0.4, 0.09
 
@@ -81,6 +83,35 @@ local function upper(key)
     return polish[key] or key
 end
 
+local POLISH_LOWER = { ["Ą"] = "ą", ["Ć"] = "ć", ["Ę"] = "ę", ["Ł"] = "ł", ["Ń"] = "ń", ["Ś"] = "ś", ["Ź"] = "ź",
+    ["Ż"] = "ż" }
+-- UTF-8 lowercase mirroring upper() so Polish, Latin-1 and Cyrillic capitals match in word prediction.
+local function utf8lower(s)
+    if type(s) ~= "string" then return "" end
+    local out = {}
+    for ch in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        if #ch == 1 then
+            out[#out + 1] = ch:lower()
+        elseif #ch == 2 then
+            local a, b = ch:byte(1, 2)
+            if a == 195 and b >= 128 and b <= 158 and b ~= 151 then
+                out[#out + 1] = string.char(a, b + 32)
+            elseif a == 208 and b >= 144 and b <= 159 then
+                out[#out + 1] = string.char(208, b + 32)
+            elseif a == 208 and b >= 160 and b <= 175 then
+                out[#out + 1] = string.char(209, b - 32)
+            elseif a == 208 and b == 129 then
+                out[#out + 1] = string.char(209, 145)
+            else
+                out[#out + 1] = POLISH_LOWER[ch] or ch
+            end
+        else
+            out[#out + 1] = ch
+        end
+    end
+    return table.concat(out)
+end
+
 -- the pages RT walks: Russian also needs Latin letters, for names
 local function pages()
     local id = K.Language()
@@ -111,14 +142,149 @@ local BINDINGS = {
     { "PADRSHOULDER", "next" }, { "PADFORWARD", "send" },
 }
 
-local frame, owner, ring
-local rows = {}       -- rows[r] = { button, ... }, the bottom row last
-local clickers = {}   -- action -> the unseen button a binding clicks
-local text, shift, at = "", false, 1 -- at: the page of keys
-local pool = {}       -- pool[r] = the key buttons of a row, shown or not
-local row, col = 2, 1
-local channel         -- { type, target, label }
 local whispers = {}   -- names, the latest first
+
+-- (chat values can be secret under restrictions: those are never kept)
+local function plain(value)
+    if issecretvalue and issecretvalue(value) then return nil end
+    return value
+end
+
+-- Built-in vocabulary and quick phrases for word completion / empty-line shortcuts.
+local DICT = {
+    en = {
+        "thanks", "thank", "please", "sorry", "hello", "ready", "coming", "going", "need", "have", "want", "help",
+        "heal", "healer", "tank", "mana", "oom", "wait", "pull", "stop", "pulling", "wipe", "again", "brb", "afk",
+        "omw", "inv", "invite", "party", "group", "dungeon", "quest", "boss", "loot", "roll", "greed",
+        "trade", "gold", "silver", "sell", "buying", "selling", "looking", "lfg", "lfm", "here", "there", "left",
+        "right", "north", "south", "east", "west", "inside", "outside", "summon", "portal", "buff", "buffs",
+        "food", "water", "drink", "pot", "potion", "res", "rez", "revive", "good", "great", "nice", "yes", "nope",
+    },
+    pl = {
+        "dzieki", "dzięki", "prosze", "proszę", "sory", "siema", "czesc", "cześć", "gotowy", "jade", "jadę", "idę",
+        "potrzebuje", "potrzebuję", "mam", "chce", "chcę", "pomoc", "pomocy", "heal", "tank", "mana", "oom",
+        "czekaj", "poczekaj", "pull", "pulluj", "stop", "jeszcze", "zaraz", "zw", "brb", "afk", "inv", "zapros",
+        "zaproś", "grupa", "party", "instancja", "quest", "boss", "loot", "roll", "handel", "zloto", "złoto",
+        "sprzedam", "kupie", "kupię", "szukam", "lfg", "lfm", "tutaj", "tam", "lewo", "prawo", "srodek", "środek",
+        "summon", "portal", "buff", "jedzenie", "woda", "pije", "piję", "mikstura", "rez", "wskrześ", "super",
+        "dobrze", "tak", "nie", "gg", "ok",
+    },
+}
+
+local PHRASES = {
+    en = { "Thanks!", "omw", "rdy", "inv please", "brb", "oom", "gg!", "Need heal!" },
+    pl = { "Dzięki!", "Zaraz będę", "Gotowy", "Zaprosisz?", "zw", "oom", "gg!", "Daj heala!" },
+}
+
+local text, shift, at = "", false, 1 -- at: the page of keys
+
+local function savedWords()
+    MonraLibrariesDB = MonraLibrariesDB or {}
+    if type(MonraLibrariesDB.keyboardWords) ~= "table" then MonraLibrariesDB.keyboardWords = {} end
+    return MonraLibrariesDB.keyboardWords
+end
+
+function K.Learns()
+    return not (MonraLibrariesDB and MonraLibrariesDB.keyboardLearn == false)
+end
+
+function K.SetLearns(value)
+    MonraLibrariesDB = MonraLibrariesDB or {}
+    MonraLibrariesDB.keyboardLearn = value and true or false
+end
+
+function K.ForgetWords()
+    if MonraLibrariesDB then MonraLibrariesDB.keyboardWords = {} end
+end
+
+-- Learns plain words sent by the player so personal phrasing bubbles to the top of predictions.
+-- Words with digits or "@" (addresses, codes, passwords typed by mistake) are never kept.
+local function learnWords(line)
+    line = plain(line)
+    if type(line) ~= "string" or line == "" or not K.Learns() then return end
+    local words = savedWords()
+    for token in line:gmatch("%S+") do
+        local w = token:gsub("^[,.;:!?\"'%(%[]+", ""):gsub("[,.;:!?\"'%)%]]+$", "")
+        if #w >= 2 and #w <= 24 and not w:find("|", 1, true) and not w:find("://", 1, true)
+            and not w:find("@", 1, true) and not w:find("%d") then
+            local wLow = utf8lower(w)
+            for i = #words, 1, -1 do
+                if utf8lower(words[i]) == wLow then table.remove(words, i) end
+            end
+            table.insert(words, 1, w)
+            while #words > MAX_WORDS do table.remove(words) end
+        end
+    end
+end
+K.LearnWords = learnWords
+
+local function quickPhrases()
+    local custom = MonraLibrariesDB and MonraLibrariesDB.quickPhrases
+    if type(custom) == "table" and #custom > 0 then return custom end
+    local lang = K.Language()
+    return PHRASES[lang] or PHRASES.en
+end
+K.QuickPhrases = quickPhrases
+
+-- Returns up to SUGGEST_COUNT entries: { text = string, kind = "word" | "phrase" }.
+function K.Suggestions(current)
+    local line = current
+    if line == nil then line = text end
+    line = plain(line) or ""
+    local out, seen = {}, {}
+    local function push(value, kind)
+        if #out >= SUGGEST_COUNT or type(value) ~= "string" or value == "" then return end
+        local key = utf8lower(value)
+        if seen[key] then return end
+        seen[key] = true
+        out[#out + 1] = { text = value, kind = kind }
+    end
+    local prefix = line:match("(%S+)$")
+    local trailingSpace = line:match("%s$") ~= nil
+    if line:match("^%s*$") then
+        for _, p in ipairs(quickPhrases()) do push(p, "phrase") end
+        return out
+    end
+    if not prefix or trailingSpace then return out end
+    local low = utf8lower(prefix)
+    -- 1. Learned words from the player's own messages (newest first).
+    for _, w in ipairs(K.Learns() and savedWords() or {}) do
+        if #w > #prefix and utf8lower(w):sub(1, #low) == low then push(w, "word") end
+    end
+    -- 2. Recent whispers and current target name.
+    for _, name in ipairs(whispers) do
+        if #name > #prefix and utf8lower(name):sub(1, #low) == low then push(name, "word") end
+    end
+    -- (UnitName, guarded: the realm of another player is not wanted in the line, and names can be secret)
+    local tName
+    if UnitIsPlayer and UnitName and plain(UnitIsPlayer("target")) then
+        local ok, name = pcall(UnitName, "target")
+        tName = ok and plain(name) or nil
+    end
+    if type(tName) == "string" and #tName > #prefix and utf8lower(tName):sub(1, #low) == low then
+        push(tName, "word")
+    end
+    -- 3. Built-in vocabulary (selected language first, then English fallback).
+    local lang = K.Language()
+    for _, w in ipairs(DICT[lang] or DICT.en) do
+        if #w > #prefix and utf8lower(w):sub(1, #low) == low then push(w, "word") end
+    end
+    if lang ~= "en" then
+        for _, w in ipairs(DICT.en) do
+            if #w > #prefix and utf8lower(w):sub(1, #low) == low then push(w, "word") end
+        end
+    end
+    return out
+end
+
+local frame, owner, ring
+local rows = {}       -- rows[r] = { button, ... }, the suggestion row is 1, key rows 2..6, bottom controls 7
+local suggestBar = {} -- the 4 suggestion / quick-phrase buttons
+local suggestions = {}
+local clickers = {}   -- action -> the unseen button a binding clicks
+local pool = {}       -- pool[r] = the key buttons of a row, shown or not
+local row, col = 3, 1
+local channel         -- { type, target, label }
 local held, wait
 local bound = false
 
@@ -132,12 +298,6 @@ end
 
 local function padStyle()
     return MonraGamepad ~= nil and MonraGamepad.IsGamepadStyle()
-end
-
--- (chat values can be secret under restrictions: those are never kept)
-local function plain(value)
-    if issecretvalue and issecretvalue(value) then return nil end
-    return value
 end
 
 ---------------------------------------------------------------------------
@@ -238,24 +398,60 @@ local function layout()
     local all = pages()
     at = (at - 1) % #all + 1
     local width = COLS * KEY_W + (COLS - 1) * GAP
+    local keyTop = -PAD - 72 - SUGGEST_H - GAP
     for r, keys in ipairs(all[at]) do
         local each = (width - (#keys - 1) * GAP) / #keys
-        rows[r] = {}
+        rows[r + 1] = {}
         for c = 1, MOST do
             local b, key = pool[r][c], keys[c]
             b:SetShown(key ~= nil)
             if key then
-                rows[r][c] = b
+                rows[r + 1][c] = b
                 b.value = shift and upper(key) or key
                 b.text:SetText(b.value == "|" and "||" or b.value)
                 b.left, b.width = (c - 1) * (each + GAP), each
                 b:SetSize(each, KEY_H)
                 b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", PAD + b.left, -PAD - 72 - (r - 1) * (KEY_H + GAP))
+                b:SetPoint("TOPLEFT", PAD + b.left, keyTop - (r - 1) * (KEY_H + GAP))
             end
         end
     end
-    col = math.min(col, #rows[row])
+    if rows[row] and #rows[row] > 0 then col = math.min(col, #rows[row]) end
+end
+
+local function refreshSuggestions()
+    suggestions = K.Suggestions(text)
+    if not frame then return end
+    local width = COLS * KEY_W + (COLS - 1) * GAP
+    local count = #suggestions
+    local active = {}
+    if count > 0 then
+        local each = (width - (count - 1) * GAP) / count
+        for i = 1, SUGGEST_COUNT do
+            local b, entry = suggestBar[i], suggestions[i]
+            b:SetShown(entry ~= nil)
+            if entry then
+                b.suggestIndex = i
+                b.value = entry.text
+                b.kind = entry.kind
+                b.left, b.width = (i - 1) * (each + GAP), each
+                b:SetSize(each, SUGGEST_H)
+                b:ClearAllPoints()
+                b:SetPoint("TOPLEFT", PAD + b.left, -PAD - 72)
+                b.text:SetText((entry.text:gsub("|", "||")))
+                MonraTheme.Text(b.text, entry.kind == "phrase" and MonraTheme.STYLE.heading or MonraTheme.STYLE.text)
+                active[#active + 1] = b
+            end
+        end
+    else
+        for i = 1, SUGGEST_COUNT do suggestBar[i]:Hide() end
+    end
+    rows[1] = active
+    if row == 1 and #active == 0 then
+        row, col = 2, 1
+    elseif row == 1 then
+        col = math.min(col, #active)
+    end
 end
 
 local shownAt, shownLang, shownShift
@@ -275,10 +471,29 @@ local function refresh()
         layout()
         shownAt, shownLang, shownShift = at, lang, shift
     end
+    refreshSuggestions()
     for _, b in ipairs(rows[#rows]) do
         local on = (b.id == "shift" and shift) or (b.id == "symbols" and at > 1)
         MonraTheme.Fill(b.bg, on and MonraTheme.STYLE.strong or MonraTheme.STYLE.panel)
     end
+end
+
+function K.AcceptSuggestion(index)
+    local list = K.Suggestions(text)
+    local entry = list[index]
+    if not entry then return false end
+    local piece
+    if entry.kind == "phrase" then
+        piece = entry.text
+    else
+        local base = text:gsub("(%S+)$", "")
+        piece = base .. entry.text .. " "
+    end
+    if #piece > LIMIT then return false end
+    text = piece
+    shift = false
+    refresh()
+    return true
 end
 
 local function add(piece)
@@ -302,6 +517,8 @@ function K.Send()
     local ok, err = pcall(send, line, channel.type, nil, channel.target)
     if not ok then return say("could not send: " .. tostring(err)) end
     if channel.type == "WHISPER" then remember(channel.target) end
+    -- private lines are not learned from: suggestions can be seen over the player's shoulder or on a stream
+    if channel.type ~= "WHISPER" and channel.type ~= "OFFICER" then learnWords(line) end
     text, shift = "", false
     K.Close()
 end
@@ -344,9 +561,13 @@ function K.Move(direction)
     if direction == "LEFT" or direction == "RIGHT" then
         col = (col - 1 + (direction == "LEFT" and -1 or 1)) % #rows[row] + 1
     else
-        -- up and down go to the key nearest above or below, the bottom row being wider
+        -- up and down go to the key nearest above or below, skipping an empty suggestion row
         local x = middle(focused())
-        row = (row - 1 + (direction == "UP" and -1 or 1)) % #rows + 1
+        local step = direction == "UP" and -1 or 1
+        for _ = 1, #rows do
+            row = (row - 1 + step) % #rows + 1
+            if rows[row] and #rows[row] > 0 then break end
+        end
         local best, distance = 1, nil
         for i, b in ipairs(rows[row]) do
             local d = math.abs(middle(b) - x)
@@ -362,6 +583,17 @@ function K.Press(action)
     if action == "type" then
         local b = focused()
         if not b then return end
+        if b.suggestIndex then
+            local accepted = K.AcceptSuggestion(b.suggestIndex)
+            -- a second press of A then only adds a space, never a stray digit or letter
+            if accepted then
+                for i, control in ipairs(rows[#rows]) do
+                    if control.id == "space" then row, col = #rows, i end
+                end
+            end
+            stand()
+            return accepted
+        end
         if b.id then return K.Press(b.id) end
         add(b.value)
         shift = false -- one capital, as on a phone
@@ -381,6 +613,8 @@ function K.Press(action)
         return K.Move(action)
     end
     refresh()
+    -- the suggestion row may have changed under the highlight
+    if frame then stand() end
 end
 
 ---------------------------------------------------------------------------
@@ -462,7 +696,7 @@ local function build()
     local width = COLS * KEY_W + (COLS - 1) * GAP
     frame = CreateFrame("Frame", "MonraKeyboardFrame", UIParent)
     frame:Hide()
-    frame:SetSize(width + 2 * PAD, 2 * PAD + 32 + 40 + 6 * KEY_H + 5 * GAP + 4)
+    frame:SetSize(width + 2 * PAD, 2 * PAD + 32 + 40 + SUGGEST_H + GAP + 6 * KEY_H + 5 * GAP + 4)
     frame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 190)
     frame:SetFrameStrata("FULLSCREEN_DIALOG")
     frame:SetClampedToScreen(true)
@@ -506,18 +740,30 @@ local function build()
     -- a long line shows its end, where the typing is
     frame.line:SetJustifyH("RIGHT")
 
-    local top = -PAD - 32 - 40
+    local top = -PAD - 32 - 40 - SUGGEST_H - GAP
+    rows[1] = {}
+    for i = 1, SUGGEST_COUNT do
+        local b = button(frame, KEY_W, SUGGEST_H, function()
+            K.AcceptSuggestion(i)
+            stand()
+        end)
+        b.suggestIndex = i
+        b.text:SetFont(fontFile(), 13, "")
+        b.text:SetWordWrap(false)
+        b:Hide()
+        suggestBar[i] = b
+    end
     for r = 1, 5 do
-        pool[r], rows[r] = {}, {}
+        pool[r], rows[r + 1] = {}, {}
         for c = 1, MOST do
             pool[r][c] = button(frame, KEY_W, KEY_H, function()
-                row, col = r, c
+                row, col = r + 1, c
                 K.Press("type")
                 stand()
             end)
         end
     end
-    local last = 6
+    local last = 7
     rows[last] = {}
     local total = 0
     for _, control in ipairs(CONTROLS) do total = total + control[3] end
@@ -526,7 +772,7 @@ local function build()
         local b = button(frame, control[3] * unit, KEY_H, function() K.Press(control[1]) end)
         b.id, b.pad = control[1], control[4]
         b.left, b.width = left, control[3] * unit
-        b:SetPoint("TOPLEFT", PAD + left, top - (last - 1) * (KEY_H + GAP) - 4)
+        b:SetPoint("TOPLEFT", PAD + left, top - 5 * (KEY_H + GAP) - 4)
         b.text:SetFont(fontFile(), 15, "")
         b.text:SetText(control[5] and word(control[5], control[2]) or control[2])
         b.text:ClearAllPoints()

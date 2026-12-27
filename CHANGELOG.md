@@ -202,3 +202,8 @@
 ## 1.4.1.32
 
 - Edit mode: blocks can offer their own buttons (rotate, reverse order) and be resized by dragging a corner or with a controller.
+
+## 1.4.1.33
+
+- The on-screen keyboard suggests words and has quick phrases. It learns the words you use; the hub can switch that off and forget them.
+- "Who does what" knows about controller addons.
