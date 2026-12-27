@@ -131,6 +131,34 @@ pad = false
 box.hooks.OnEditFocusGained(box)
 check("not with keyboard and mouse", K.IsOpen(), false)
 
+-- a real keyboard in use: ours is not needed
+pad = true
+local keysDown = {}
+IsKeyDown = function(key) return keysDown[key] == true end
+GetBindingKey = function(command)
+    if command == "REPLY" then return "SHIFT-R", "PADDUP" end
+end
+for _, key in ipairs({ "ENTER", "R" }) do
+    keysDown = { [key] = true }
+    box.hooks.OnEditFocusGained(box)
+    check("chat opened with " .. key, K.IsOpen(), false)
+end
+keysDown = { PADDUP = true }
+box.hooks.OnEditFocusGained(box)
+check("chat opened with a pad button", K.IsOpen(), true)
+box.hooks.OnChar(box, "a")
+check("typing on the real keyboard closes ours", K.IsOpen(), false)
+check("and frees the pad", next(bindings), nil)
+keysDown = {}
+local later
+C_Timer.After = function(_, fn) later = fn end
+box.hooks.OnEditFocusGained(box)
+box.hooks.OnChar(box, "a")
+later()
+check("typed before ours came up", K.IsOpen(), false)
+C_Timer.After = function(_, fn) fn() end
+IsKeyDown, GetBindingKey = nil, nil
+
 -- the letters follow the client's language, unless the player picks one
 pad = true
 local function type_(keys) for _, key in ipairs(keys) do K.Press(key) end end

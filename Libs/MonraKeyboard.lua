@@ -887,11 +887,42 @@ local function channelOf(box)
     return ok and wanted or nil
 end
 
+-- A key of the real keyboard that opens the chat is down: the player is going to type there.
+local function openedByKey()
+    if not IsKeyDown then return false end
+    local keys = { "ENTER", "NUMPADENTER" }
+    if GetBindingKey then
+        for _, command in ipairs({ "OPENCHAT", "OPENCHATSLASH", "REPLY", "REPLY2" }) do
+            local first, second = GetBindingKey(command)
+            for _, key in ipairs({ first, second }) do
+                key = key:match("[^%-]+$") or key -- without SHIFT- and the like
+                if not key:find("^PAD") then keys[#keys + 1] = key end
+            end
+        end
+    end
+    for _, key in ipairs(keys) do
+        local ok, down = pcall(IsKeyDown, key)
+        if ok and down then return true end
+    end
+    return false
+end
+
+local typed = 0 -- counts the characters typed on the real keyboard
+
+-- Typed into the game's box by hand: ours is in the way. (What was typed on ours stays for the next time.)
+function K.OnChatTyped()
+    typed = typed + 1
+    if K.IsOpen() then K.Close() end
+end
+
 function K.OnChatFocus(box)
-    if not (K.Auto() and padStyle()) or K.IsOpen() or inCombat() then return end
+    if not (K.Auto() and padStyle()) or K.IsOpen() or inCombat() or openedByKey() then return end
+    local before = typed
     -- a frame later: the game has then bound its own chat buttons, and ours go on top
     C_Timer.After(0.05, function()
-        if not K.IsOpen() and padStyle() and not inCombat() and box:HasFocus() then K.Open(channelOf(box)) end
+        if typed == before and not K.IsOpen() and padStyle() and not inCombat() and box:HasFocus() then
+            K.Open(channelOf(box))
+        end
     end)
 end
 
@@ -904,7 +935,10 @@ events:SetScript("OnEvent", function(_, event, _, sender)
     if event == "PLAYER_LOGIN" then
         for i = 1, NUM_CHAT_WINDOWS or 10 do
             local box = _G["ChatFrame" .. i .. "EditBox"]
-            if box and box.HookScript then box:HookScript("OnEditFocusGained", K.OnChatFocus) end
+            if box and box.HookScript then
+                box:HookScript("OnEditFocusGained", K.OnChatFocus)
+                box:HookScript("OnChar", K.OnChatTyped)
+            end
         end
     elseif event == "PLAYER_REGEN_DISABLED" then
         -- the last moment bindings may change

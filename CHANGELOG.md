@@ -212,3 +212,8 @@
 
 - Edit mode: a window that lies high on the screen layers, such as Who Won That's "You won" message, can be dragged again, also in the game's Edit Mode.
 - The settings use the whole width of the window: the Help panel is gone, and a setting's description shows in a tooltip.
+
+## 1.4.1.35
+
+- The on-screen keyboard no longer pops up when the chat is opened from a real keyboard, and closes when you type.
+- Controller: Edit UI can be reached from the front page of Monra Addons.

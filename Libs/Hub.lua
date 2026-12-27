@@ -1388,7 +1388,7 @@ function Hub:Select(index, view)
 end
 
 -- The buttons at the bottom. With a controller the ones that have a pad button (or no way to reach them) make room
--- for the hints.
+-- for the hints. Edit UI has no button of its own on the pad, so it stays on the front page, where the D-pad gets to it.
 function Hub:SyncFooter()
     local f = self.frame
     if not (f and f.done) then return end
@@ -1396,7 +1396,7 @@ function Hub:SyncFooter()
     local home, page = self.view == "home", self.page
     f.hint:SetShown(not pad and home)
     f.conflicts:SetShown(not pad)
-    f.edit:SetShown(not pad)
+    f.edit:SetShown(not pad or home)
     f.reset:SetShown(not home and page ~= nil and not page.canvas)
     f.done:SetShown(not pad)
     f.conflicts:ClearAllPoints()
@@ -1406,7 +1406,9 @@ function Hub:SyncFooter()
         f.conflicts:SetPoint("BOTTOMLEFT", LEFT, 10)
     end
     f.edit:ClearAllPoints()
-    if home then
+    if pad then
+        f.edit:SetPoint("BOTTOMRIGHT", -LEFT, 10)
+    elseif home then
         f.edit:SetPoint("RIGHT", f.conflicts, "LEFT", -10, 0)
     else
         f.edit:SetPoint("LEFT", f.conflicts, "RIGHT", 10, 0)
@@ -1420,6 +1422,8 @@ function Hub:SyncFooter()
     f.reload:ClearAllPoints()
     if pad and f.reset:IsShown() then
         f.reload:SetPoint("RIGHT", f.reset, "LEFT", -10, 0)
+    elseif pad and home then
+        f.reload:SetPoint("RIGHT", f.edit, "LEFT", -10, 0)
     elseif pad then
         f.reload:SetPoint("BOTTOMRIGHT", -LEFT, 10)
     elseif home then
@@ -1853,7 +1857,8 @@ function Hub:BuildGamepad(f)
         for _, row in ipairs(home.rows) do line(row) end
         line(home.open, home.settings, f.store)
         line(f.ribbon.choose, f.ribbon.all)
-        line(f.reload)
+        -- (with the mouse Edit UI is in the footer too, but only the pad needs to walk to it)
+        line(f.reload, MonraGamepad.IsGamepadStyle() and f.edit or nil)
         return lines
     end
 
