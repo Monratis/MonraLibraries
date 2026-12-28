@@ -108,7 +108,36 @@ for _, id in ipairs({ "monra", "dark", "midnight", "slate", "minimal", "classic"
     dofile("Libs/MonraTheme.lua")
     dofile("Libs/HubSettings.lua")
     dofile("Libs/Hub.lua")
+    -- HideUIPanel from an addon gets Exit Game blocked: the menu is hidden by the game's restricted code instead
+    local panelHid, shownPanel, ref, hid
+    HideUIPanel = function(f) panelHid = f end
+    ShowUIPanel = function(f) shownPanel = f end
+    SecureHandlerSetFrameRef = function(_, _, frame) ref = frame end
+    SecureHandlerExecute = function() hid = ref end
+    local made = CreateFrame
+    local button
+    CreateFrame = function(...)
+        local f = made(...)
+        if select(4, ...) == "MainMenuFrameButtonTemplate" then button = f end
+        return f
+    end
     MonraHub:AddMenuButton(GameMenuFrame)
+    CreateFrame = made
+    local combatState = InCombatLockdown
+    InCombatLockdown = function() return false end
+    local padStyle = MonraGamepad.IsGamepadStyle
+    MonraGamepad.IsGamepadStyle = function() return false end
+    button:Click()
+    check("the menu button hides the game menu securely", hid, GameMenuFrame)
+    check("not through HideUIPanel", panelHid, nil)
+    check("and has the game free the menu's slot", shownPanel ~= nil, true)
+    MonraGamepad.IsGamepadStyle = padStyle
+    hid = nil
+    button:Click()
+    check("with the gamepad UI the game's own close is used", panelHid, GameMenuFrame)
+    check("and only that", hid, nil)
+    InCombatLockdown = combatState
+    MonraHub.frame.shown = false
     GameMenuFrame:Layout()
     GameMenuFrame:Layout()
     check("menu height", GameMenuFrame.height, 340)

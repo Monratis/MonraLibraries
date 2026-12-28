@@ -223,3 +223,7 @@
 - Controller: Monra windows leave the pad to the game while a game panel, the radial menu or a game popup has it, and hidden leftovers no longer block them.
 - The on-screen keyboard opens above the chat and stays where you drag it (until a reload).
 - On an English client the keyboard suggests English words and quick phrases; the Polish letters stay.
+
+## 1.4.1.37
+
+- Fixed a cause of Exit Game being blocked until a reload after using the Monra Addons button in the game menu (mouse and keyboard).

@@ -2655,6 +2655,43 @@ local function dress(button, anchor)
     end
 end
 
+-- HideUIPanel called from an addon leaves taint behind in the game's panel bookkeeping, and the game menu's Exit Game
+-- is then blocked and blamed on us. The game's own restricted code hides the window instead. The handler only holds a
+-- reference to it: made a child of the window it would turn that window protected. Out of a fight only.
+local hider
+local function hideSecurely(frame)
+    hider = hider or CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate")
+    SecureHandlerSetFrameRef(hider, "theirs", frame)
+    SecureHandlerExecute(hider, [[self:GetFrameRef("theirs"):Hide()]])
+end
+
+-- A hidden menu keeps its "center" slot, and the game then refuses to open the bags. Showing any panel empties the
+-- slots of hidden frames first, in the game's own code: this one hides itself at once.
+local nudge
+local function repairPanels()
+    if not ShowUIPanel then return end
+    if not nudge then
+        nudge = CreateFrame("Frame", nil, UIParent)
+        nudge:Hide()
+        nudge:SetAttribute("UIPanelLayout-defined", true)
+        nudge:SetAttribute("UIPanelLayout-area", "left")
+        nudge:SetAttribute("UIPanelLayout-whileDead", 1)
+        nudge:SetScript("OnShow", nudge.Hide)
+    end
+    ShowUIPanel(nudge)
+end
+
+-- With the gamepad UI only HideUIPanel gives the D-pad and face buttons back, so there the taint is put up with.
+local function closeMenu(menu)
+    if InCombatLockdown and InCombatLockdown() then return end
+    if MonraGamepad and MonraGamepad.IsGamepadStyle() then
+        if HideUIPanel then HideUIPanel(menu) end
+        return
+    end
+    hideSecurely(menu)
+    repairPanels()
+end
+
 -- the same button as the menu's own, under Shop (and under other addons' buttons there)
 function Hub:AddMenuButton(menu)
     if not menu or self.menuButton then return end
@@ -2662,7 +2699,7 @@ function Hub:AddMenuButton(menu)
     self.menuButton = b
     b:SetSize(200, 35)
     b:SetScript("OnClick", function()
-        if HideUIPanel and not (InCombatLockdown and InCombatLockdown()) then HideUIPanel(menu) end
+        closeMenu(menu)
         Hub:Open()
     end)
     local baseHeight
