@@ -103,6 +103,7 @@ do
     GameMenuFrame.Layout = function(self) self.height = 300 end
     dofile("Libs/MonraGamepad.lua")
     MonraGamepad.IsGamepadStyle = function() return true end
+    MonraGamepad.IsPadInterface = MonraGamepad.IsGamepadStyle
     dofile("Libs/MonraScale.lua")
 for _, id in ipairs({ "monra", "dark", "midnight", "slate", "minimal", "classic", "rustic", "emerald", "black", "canvas" }) do dofile("Libs/Themes/" .. id .. ".lua") end
     dofile("Libs/MonraTheme.lua")
@@ -127,11 +128,13 @@ for _, id in ipairs({ "monra", "dark", "midnight", "slate", "minimal", "classic"
     InCombatLockdown = function() return false end
     local padStyle = MonraGamepad.IsGamepadStyle
     MonraGamepad.IsGamepadStyle = function() return false end
+MonraGamepad.IsPadInterface = MonraGamepad.IsGamepadStyle
     button:Click()
     check("the menu button hides the game menu securely", hid, GameMenuFrame)
     check("not through HideUIPanel", panelHid, nil)
     check("and has the game free the menu's slot", shownPanel ~= nil, true)
     MonraGamepad.IsGamepadStyle = padStyle
+MonraGamepad.IsPadInterface = padStyle
     hid = nil
     button:Click()
     check("with the gamepad UI the game's own close is used", panelHid, GameMenuFrame)

@@ -17,7 +17,10 @@
 -- Public API:
 --   MonraGamepad.PROTOCOL            -- integer API version (1)
 --   MonraGamepad.GetStyle()          -- "gamepad" | "mkb" | "unknown"
---   MonraGamepad.IsGamepadStyle()    -- boolean (primary UI adaptation check)
+--   MonraGamepad.IsGamepadStyle()    -- boolean: the gamepad is in use AND our controller handling is on
+--   MonraGamepad.IsPadInterface()    -- boolean: the game shows its gamepad interface, whatever the switch says
+--   MonraGamepad.IsOff()             -- boolean: the player left the controller to the game or another addon
+--   MonraGamepad.SetOff(off)         -- takes a reload
 --   MonraGamepad.IsGamepadEnabled()  -- boolean (CVar GamePadEnable capability)
 --   MonraGamepad.HasMappedGamepad()  -- boolean (mapped device snapshot present)
 --   MonraGamepad.OnStyleChanged(fn)  -- fn(isGamepad, oldIsGamepad, newStyle, oldStyle) -> unsubscribe()
@@ -86,8 +89,24 @@ function G.GetStyle()
     return "unknown"
 end
 
-function G.IsGamepadStyle()
+-- The player's switch: off, no Monra addon reads, binds or draws anything for the controller. Saved for the account.
+function G.IsOff()
+    local db = _G.MonraLibrariesDB
+    return type(db) == "table" and db.padOff == true
+end
+
+function G.SetOff(off)
+    _G.MonraLibrariesDB = _G.MonraLibrariesDB or {}
+    _G.MonraLibrariesDB.padOff = off and true or nil
+end
+
+-- For layout and for staying out of the game's way (taint): true also with our controller handling off.
+function G.IsPadInterface()
     return G.GetStyle() == "gamepad"
+end
+
+function G.IsGamepadStyle()
+    return not G.IsOff() and G.IsPadInterface()
 end
 
 function G.IsGamepadEnabled()
@@ -118,7 +137,7 @@ local function StyleArgToBool(styleVal)
         if types.Gamepad ~= nil and styleVal == types.Gamepad then return true end
         if types.Mkb ~= nil and styleVal == types.Mkb then return false end
     end
-    return G.IsGamepadStyle()
+    return G.IsPadInterface()
 end
 
 local function Notify(newStyle, oldStyle)
@@ -139,7 +158,8 @@ local function Notify(newStyle, oldStyle)
     for i = 1, #snapshot do
         local fn = snapshot[i]
         if fn then
-            Try(fn, isPad, wasPad, newStyle, oldStyle)
+            local on = not G.IsOff()
+            Try(fn, on and isPad, on and wasPad, newStyle, oldStyle)
         end
     end
 end
@@ -149,7 +169,7 @@ local function EnsureEventFrame()
     local ok, f = pcall(_G.CreateFrame, "Frame")
     if not ok or type(f) ~= "table" then return end
     eventFrame = f
-    lastIsGamepad = G.IsGamepadStyle()
+    lastIsGamepad = G.IsPadInterface()
     if type(f.RegisterEvent) == "function" then
         pcall(f.RegisterEvent, f, "INPUT_DEVICE_INTERFACE_TRANSITION")
     end

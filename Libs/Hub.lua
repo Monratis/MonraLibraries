@@ -12,14 +12,14 @@ local ADDONS = {
     { folder = "WhoWonThat", quick = { "WWT_ROLLWINDOW", "WWT_ROLLBUTTONS", "WWT_AUTOJUNK" }, title = "Who Won That", section = "Gameplay", slash = "WHOWONTHAT", arg = "options",
         command = "/wwt", window = "book", open = "Loot book",
         about = "Every loot roll live, who won it, auto rolls and a dungeon loot summary.", slug = "who-won-that", repo = "WhowonThat" },
-    { folder = "MonraUI", quick = { "MUI_easybags", "MUI_units", "MUI_group", "MUI_healer", "MUI_buffs", "MUI_bars" }, title = "Monra UI", section = "Gameplay", slash = "MONRAUI", arg = "", command = "/mui",
+    { folder = "MonraUI", quick = { "MUI_easybags", "MUI_experimental", "MUI_gamepad" }, title = "Monra UI", section = "Gameplay", slash = "MONRAUI", arg = "", command = "/mui",
         window = "", open = "Open",
-        about = "Our own interface in modules: bags, unit frames, raid frames and action bars, each switched on by you.",
-        slug = "monra-bag-system", repo = "WowForeverMonraBags" },
+        about = "Our own interface in modules. The bags are finished; the rest is experimental, one by one in All settings.",
+        slug = "monra-ui-replacement", repo = "WowForeverMonraBags" },
     { folder = "MonraUIBags", quick = { "MONRABAG_autoSellJunk", "MONRABAG_autoRepair", "MONRABAG_hideBagSlots" }, title = "Bags", section = "Gameplay", slash = "MONRABAGSYSTEM",
         arg = "options", command = "/eb", window = "", open = "Open bags",
         about = "Bags and bank in one window: categories, auto-sell junk and auto-repair.",
-        slug = "monra-bag-system", repo = "WowForeverMonraBags" },
+        slug = "monra-ui-replacement", repo = "WowForeverMonraBags" },
     { folder = "MonraUtilities", quick = { "MU_mount", "MU_pad" }, private = true, title = "Utilities", section = "Tools & Social", slash = "MONRAUTILITIES", arg = "",
         command = "/mu", window = "", open = "Open tools",
         about = "Mount trinkets, disenchanting by price, tailoring and hunter helpers." },
@@ -45,6 +45,9 @@ end
 local TILES = #ADDONS
 ADDONS[#ADDONS + 1] = { folder = "MonraLibraries", shared = true, title = "All addons", section = "Settings",
     command = "/mlib size", about = "" }
+
+-- [folder] = { into =, page = }: an addon whose settings are a page of another's, so it has no tab of its own
+local folded = {}
 
 local CURSE = "https://www.curseforge.com/wow/addons/"
 local GITHUB = "https://github.com/Monratis/" -- CurseForge has no comments on addon pages: reports go to the issues
@@ -232,6 +235,20 @@ function Hub:Icon(addon) return addonIcon(addon) end
 local EMBLEM = { QuestTrackerPro = true, WhoWonThat = true, MonraUIBags = true, MonraLibraries = true }
 local function closeUp(texture, folder)
     if EMBLEM[folder] then texture:SetTexCoord(0.275, 0.725, 0.3, 0.75) end
+end
+
+-- Takes `folder`'s tab away: its settings are the page `page` of `into`. For an addon that is a part of another, to
+-- call while loading (the window's tabs are made when it first opens).
+function Hub:Fold(folder, into, page)
+    if self.frame or folded[folder] then return end
+    for i = 1, TILES do
+        if ADDONS[i].folder == folder then
+            table.remove(ADDONS, i)
+            TILES = TILES - 1
+            folded[folder] = { into = into, page = page }
+            return
+        end
+    end
 end
 
 -- `build(api)` records the addon's pages; it runs the first time the addon's tab is opened.
@@ -1717,6 +1734,12 @@ Hub:Register("MonraLibraries", function(api)
         layout:AddInitializer(api.CreateSettingsButtonInitializer("Learned words", "Forget", MonraKeyboard.ForgetWords,
             "Removes every word the on-screen keyboard has learned."))
     end
+    if MonraGamepad and MonraGamepad.SetOff then
+        S.CreateCheckbox(category, S.RegisterProxySetting(category, "MONRA_GAMEPAD", S.VarType.Boolean,
+            "Gamepad support", true, function() return not MonraGamepad.IsOff() end,
+            function(on) MonraGamepad.SetOff(not on) end),
+            "Off: no Monra addon handles the controller, so the game's own gamepad interface or another controller addon has it. Takes a reload.")
+    end
     -- (until now only /mlib auctionator and /mlib wheel)
     local function db()
         MonraLibrariesDB = MonraLibrariesDB or {}
@@ -2528,6 +2551,15 @@ end
 
 -- an addon asking for its settings (its slash command, its minimap button) gets them, not its front page
 function Hub:OpenAt(folder)
+    local inside = folded[folder]
+    if inside then
+        self:OpenAt(inside.into)
+        local model = self:Model(inside.into)
+        for i, page in ipairs(model and model.pages or {}) do
+            if page.title == inside.page then self:ShowPage(i) end
+        end
+        return true
+    end
     for i, addon in ipairs(ADDONS) do
         if addon.folder == folder then
             self:Open(i, "settings")
@@ -2684,7 +2716,8 @@ end
 -- With the gamepad UI only HideUIPanel gives the D-pad and face buttons back, so there the taint is put up with.
 local function closeMenu(menu)
     if InCombatLockdown and InCombatLockdown() then return end
-    if MonraGamepad and MonraGamepad.IsGamepadStyle() then
+    local pad = MonraGamepad
+    if pad and (pad.IsPadInterface or pad.IsGamepadStyle)() then
         if HideUIPanel then HideUIPanel(menu) end
         return
     end
