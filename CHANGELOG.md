@@ -227,3 +227,7 @@
 ## 1.4.1.37
 
 - Fixed a cause of Exit Game being blocked until a reload after using the Monra Addons button in the game menu (mouse and keyboard).
+
+## 1.4.1.38
+
+- Controller: windows start on their main list and never on a text box, and left / right reach a column standing beside.

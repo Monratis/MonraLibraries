@@ -360,6 +360,47 @@ do
     check("auto focus survives a redraw", #low.clicks, 3)
     nav.Destroy()
 
+    -- columns that do not line up: left and right still cross, to the nearest height, and a full-width row is
+    -- never left sideways for a button under it
+    local function sized(x, y, width)
+        local w = button(x, y)
+        function w:GetWidth() return width end
+        return w
+    end
+    local slotHigh, slotLow, stat = sized(10, 200, 40), sized(10, 130, 40), sized(400, 165, 260)
+    local under = sized(420, 0, 100)
+    local page = node("Frame", 200, 100, {}, { slotHigh, stat, slotLow, under })
+    nav = gp.AttachNav(page, { auto = true })
+    nav.SetIndex(2)
+    nav.HandleButton("PADDLEFT")
+    local at = gp.Collect(page)[nav.GetIndex()]
+    check("left reaches a column that stands at other heights", at == slotHigh or at == slotLow, true)
+    nav.HandleButton("PADDRIGHT")
+    check("and right comes back", gp.Collect(page)[nav.GetIndex()] == stat, true)
+    nav.Destroy()
+    local row, corner = sized(200, 100, 300), sized(330, 40, 60)
+    local single = node("Frame", 200, 70, {}, { row, corner })
+    nav = gp.AttachNav(single, { auto = true })
+    nav.HandleButton("PADDRIGHT")
+    check("a wide row is not left sideways for what is under it", nav.GetIndex(), 1)
+    nav.Destroy()
+
+    -- where a window starts: never on a text box, and on what it marked as its main list
+    local box, tool, entry = node("EditBox", 10, 200), button(10, 150), button(10, 100)
+    local search = node("Frame", 50, 100, {}, { box, tool, entry })
+    nav = gp.AttachNav(search, { auto = true })
+    check("does not start on a text box", nav.GetIndex(), 2)
+    entry.padStart = true
+    nav.SetIndex(1)
+    check("starts on the marked row", nav.GetIndex(), 3)
+    nav.HandleButton("PADDUP")
+    check("the player then moves freely", nav.GetIndex(), 2)
+    nav.Refresh()
+    check("a redraw does not pull the focus back", nav.GetIndex(), 2)
+    search.scripts.OnShow(search)
+    check("opened again it starts on the marked row", nav.GetIndex(), 3)
+    nav.Destroy()
+
     -- a list: its next line comes before a nearer button under the list
     local first, far = button(10, 100), button(10, -200)
     local list = node("ScrollFrame", 50, 50, {}, { first, far })

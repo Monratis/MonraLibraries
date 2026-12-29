@@ -746,6 +746,48 @@ local function Neighbour(items, from, dir)
     return Nearest(items, from, dir, nil, x, y)
 end
 
+-- Half the width of a widget on screen.
+local function HalfWidth(w)
+    return (Call(w, "GetWidth") or 0) * (Call(w, "GetEffectiveScale") or 1) / 2
+end
+
+local BESIDE_DRIFT = 400 -- how far up or down a column beside may be reached, in screen units
+
+-- Nothing on the same line that way: a column beside is still reached, at its nearest height. Only what stands
+-- wholly to that side counts, so a full-width row is never left sideways for a button under it.
+local function Beside(items, from, dir)
+    local x, y = Centre(items[from])
+    if not x then return nil end
+    local half = HalfWidth(items[from])
+    local best, bestCost
+    for i = 1, #items do
+        local ix, iy = Centre(items[i])
+        if i ~= from and ix then
+            local ahead = dir == "RIGHT" and ix - x or x - ix
+            local aside = math.abs(iy - y)
+            if ahead >= half + HalfWidth(items[i]) - 2 and aside <= BESIDE_DRIFT then
+                local cost = ahead + aside * 2
+                if not bestCost or cost < bestCost then best, bestCost = i, cost end
+            end
+        end
+    end
+    return best
+end
+
+-- Where a window starts: on what it marked as its main list (widget.padStart), and never on a text box, which a
+-- pad alone cannot type into.
+local function StartIndex(items, index)
+    for i = 1, #items do
+        if items[i].padStart then return i end
+    end
+    local at = math.max(1, math.min(index, #items))
+    if Call(items[at], "GetObjectType") ~= "EditBox" then return at end
+    for i = 1, #items do
+        if Call(items[i], "GetObjectType") ~= "EditBox" then return i end
+    end
+    return at
+end
+
 -- Scrolls every scroll frame between the window and the widget so that the widget can be seen.
 local function ScrollIntoView(widget, window)
     local p = Call(widget, "GetParent")
@@ -936,6 +978,7 @@ function G.AttachNav(frame, opts)
         and G.CreatePromptBar(frame, { { key = "/mlib pad", label = "Use with the pad" } },
         { height = 20, below = true })
     local focused, hovered -- auto: the widget that has the focus, and the one showing its tooltip
+    local fresh = true -- auto: just opened or turned to another page, and the pad has not been pressed yet
     function entry.current() return focused end
     local helper = type(_G.CreateFrame) == "function" and _G.CreateFrame("Frame") or nil
     local secureKey = opts.secureKey or "PAD1"
@@ -1039,6 +1082,7 @@ function G.AttachNav(frame, opts)
         end
         if focusIdx < 1 then focusIdx = 1 end
         if focusIdx > #items then focusIdx = #items end
+        if auto and fresh then focusIdx = StartIndex(items, focusIdx) end
         local target = items[focusIdx]
         if auto then
             focused = target
@@ -1085,6 +1129,14 @@ function G.AttachNav(frame, opts)
         end
         if button == secureKey and bound then return false end -- the binding presses the secure button
         local items = GetVisibleItems()
+        if auto and fresh then
+            -- act on what the ring shows; from here on the player moves it
+            if #items > 0 then
+                focusIdx = StartIndex(items, focusIdx)
+                focused = items[focusIdx]
+            end
+            fresh = false
+        end
         local cur = items[focusIdx]
 
         if button == "PADDUP" or button == "PADDDOWN" or button == "PADDLEFT" or button == "PADDRIGHT" then
@@ -1103,7 +1155,9 @@ function G.AttachNav(frame, opts)
                     StepSlider(cur, dir == "RIGHT" and 1 or -1)
                     return true
                 else
-                    focusIdx = Neighbour(items, focusIdx, dir) or focusIdx
+                    focusIdx = Neighbour(items, focusIdx, dir)
+                        or ((dir == "LEFT" or dir == "RIGHT") and Beside(items, focusIdx, dir))
+                        or focusIdx
                 end
                 focused = items[focusIdx]
                 ApplyFocus(items)
@@ -1232,7 +1286,7 @@ function G.AttachNav(frame, opts)
 
     local function OnShow()
         if not alive then return end
-        focused = nil
+        focused, fresh = nil, true
         if type(opts.startIndex) == "function" then
             local ok, i = Try(opts.startIndex)
             if ok and type(i) == "number" then focusIdx = i end
@@ -1270,6 +1324,7 @@ function G.AttachNav(frame, opts)
         SetIndex = function(i)
             focused = nil -- by number: the widget focused before does not pull it back
             focusIdx = i or 1
+            fresh = focusIdx == 1
             ApplyFocus()
         end,
         GetIndex = function() return focusIdx end,
