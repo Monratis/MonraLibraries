@@ -759,6 +759,8 @@ end
 -- X or Y of the chosen block: type a number, Enter puts the block there
 local function coordinate(parent, name, other)
     local field = CreateFrame("EditBox", nil, parent)
+    field.monraField = true -- the pad keyboard may fill it
+    field.monraEnterCommits = true
     field:SetSize(58, 24)
     field:SetAutoFocus(false)
     field:SetFont(STANDARD_TEXT_FONT, 12, "")

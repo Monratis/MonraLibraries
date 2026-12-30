@@ -2,7 +2,7 @@
 -- and what the game runs through them later (Esc, the gamepad's buttons, the action bar) is blocked and blamed on
 -- the addon.
 --
---   MonraPopup.Dialogs[key] = { text, button1, button2, hasEditBox, maxLetters, editBoxWidth, OnShow, OnAccept,
+--   MonraPopup.Dialogs[key] = { text, button1, button2, hasEditBox, copy, maxLetters, editBoxWidth, OnShow, OnAccept,
 --                               OnCancel, OnHide, EditBoxOnEnterPressed, EditBoxOnEscapePressed,
 --                               EditBoxOnTextChanged, unprompted }
 --   MonraPopup.Show(key, arg1, arg2, data) -> the box (.data, :GetEditBox()), or nil
@@ -78,6 +78,7 @@ local function build(key, info)
     f.text:SetWordWrap(true)
 
     local edit = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+    edit.monraField = not info.copy -- the pad keyboard may fill it, unless it is a box to copy from
     edit:SetSize(info.editBoxWidth or 240, 20)
     edit:SetPoint("BOTTOM", 0, 48)
     edit:SetAutoFocus(false)

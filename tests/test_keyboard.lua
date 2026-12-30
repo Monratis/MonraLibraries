@@ -419,7 +419,17 @@ do
     price.value_ = "70"
     K.Press("back")
     check("a change made elsewhere is kept", price.value_, "7")
-    K.Close()
+    local entered = 0
+    price.GetScript = function(_, name) if name == "OnEnterPressed" then return function() entered = entered + 1 end end end
+    K.Press("send")
+    check("Done on a plain field presses no Enter", entered, 0)
+    price.monraEnterCommits = true
+    GetCurrentKeyBoardFocus = function() end
+    K.Watch()
+    GetCurrentKeyBoardFocus = function() return price end
+    K.Watch()
+    K.Press("send")
+    check("a field that takes its text on Enter gets it on Done", entered, 1)
     GetCurrentKeyBoardFocus = nil
 end
 

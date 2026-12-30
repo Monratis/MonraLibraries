@@ -685,7 +685,16 @@ local function backspace()
 end
 
 function K.Send()
-    if field then return K.Close() end -- the field already has it
+    if field then
+        -- the field already has it; one that takes it only on Enter is told Enter was pressed
+        local box = field.box
+        local enter = box.monraEnterCommits and box:GetScript("OnEnterPressed")
+        if enter then
+            local ok, err = pcall(enter, box)
+            if not ok and geterrorhandler then geterrorhandler()(err) end
+        end
+        return K.Close()
+    end
     if not channel then return end
     local line = text:match("^%s*(.-)%s*$")
     if line == "" then return K.Close() end

@@ -598,6 +598,7 @@ end
 function BUILD.edit(parent, row, width)
     local f = cell(parent, row, width)
     local box = CreateFrame("EditBox", nil, f)
+    box.monraField = true -- the pad keyboard may fill it
     box:SetSize(170, 26)
     box:SetPoint("RIGHT", -12, 0)
     background(box, STYLE.panel)
@@ -2351,6 +2352,7 @@ function Hub:Build()
     local close = button(f, "X", 34, 34, function() f:Hide() end, true)
     close:SetPoint("TOPRIGHT", -14, -10)
     local search = CreateFrame("EditBox", nil, f)
+    search.monraField = true -- the pad keyboard may fill it
     search:SetSize(260, 34)
     search:SetPoint("RIGHT", close, "LEFT", -8, 0)
     background(search, STYLE.bg)

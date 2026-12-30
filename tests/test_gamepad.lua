@@ -435,6 +435,18 @@ do
     a.Destroy()
     b.Destroy()
 
+    -- handed over by a shortcut: B closing a question stays ours (true from onCancel), the next goes to the game
+    local asking = true
+    local pop = node("Frame", 0, 0, {}, { button(10, 10) })
+    local c = gp.AttachNav(pop, { auto = true, beside = true, hint = false,
+        onCancel = function() if asking then asking = false return true end end })
+    gp.GivePad(pop)
+    check("B on a question is kept from the game", c.HandleButton("PAD2"), true)
+    check("and the pad stays", gp.HasPad(pop), true)
+    check("the next B reaches the game", c.HandleButton("PAD2"), false)
+    check("and lets the pad go", gp.HasPad(pop), false)
+    c.Destroy()
+
     local card = button(5, 5)
     check("a card is its own widget", #gp.Collect(card, true), 1)
 end

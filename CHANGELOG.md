@@ -260,3 +260,9 @@
 - Keyboard: a new look; the right stick click takes the first suggestion.
 - Keyboard: Polish letters are typed by holding A (or right-clicking) on a, c, e, l, n, o, s, x, z.
 - Keyboard: an English client now gets the English keyboard; pick Polish under Keyboard letters.
+
+## 1.4.1.44
+
+- Controller: the on-screen keyboard also fills the text fields of question boxes, Monra Addons and Edit UI.
+- Controller: holding View reaches a pop-up that just came up before a panel that is always there.
+- Controller: B on a question inside a window closes only the question.

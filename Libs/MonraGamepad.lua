@@ -866,12 +866,16 @@ end
 
 function G.PassPad()
     local list, at = {}, 0
-    for i = 1, #besides do
-        local e = besides[i]
-        -- an empty holder of pop-ups, on screen all the time, is passed over
-        if e.isBeside() and (type(e.frame.IsVisible) ~= "function" or e.frame:IsVisible()) and e.hasItems() then
-            list[#list + 1] = e
-            if e == holder then at = #list end
+    -- pop-ups first: what has just come up is reached before a panel that is always there (a quest tracker)
+    for _, popups in ipairs({ true, false }) do
+        for i = 1, #besides do
+            local e = besides[i]
+            -- an empty holder of pop-ups, on screen all the time, is passed over
+            if (e.popup == true) == popups and e.isBeside()
+                and (type(e.frame.IsVisible) ~= "function" or e.frame:IsVisible()) and e.hasItems() then
+                list[#list + 1] = e
+                if e == holder then at = #list end
+            end
         end
     end
     holder = list[at + 1]
@@ -1047,7 +1051,8 @@ local DPAD = { PADDUP = true, PADDDOWN = true, PADDLEFT = true, PADDRIGHT = true
 --   canRepeat(item) -> true when a held LEFT / RIGHT may repeat (a slider); UP / DOWN always do. A switch
 --     must not flip back and forth while the direction is held.
 --   beside -> true, or function() -> boolean: a pop-up, a HUD panel or a panel next to a window of the game. It
---     takes the pad only after G.PassPad; B then hands it back (and runs onCancel first, when given).
+--     takes the pad only after G.PassPad; B then hands it back (and runs onCancel first, when given; true from it
+--     keeps the pad and the press).
 --     hint = false leaves out the line under it that says how (a panel that is always on screen).
 --   secureButton -> only with beside: function() -> a named secure button (use an item, cast a spell) or nil. An
 --     addon cannot click one, so while the panel has the pad its button is bound to it: the press is the player's.
@@ -1060,6 +1065,7 @@ local DPAD = { PADDUP = true, PADDDOWN = true, PADDLEFT = true, PADDRIGHT = true
 --     every press; the D-pad moves between them by where they are, A clicks, X right-clicks, LT / RT scroll, and
 --     the focused widget shows its tooltip. widget.padSkip = true leaves one out (a close X: B does that).
 --     A scroll frame that keeps its own position gives scroll.padScroll = function(scroll, offset).
+--   (frame.padHosted = true, then Refresh: the frame stands inside another window, its own navigation stays out)
 --   withRoot -> with auto: the frame itself is a widget too, when it takes clicks
 --   getRoot() -> with auto: the frame to search instead (an open drop-down list of the window)
 function G.AttachNav(frame, opts)
@@ -1205,6 +1211,15 @@ function G.AttachNav(frame, opts)
 
     local function Refresh()
         if not alive then return end
+        -- drawn inside another window for now (frame.padHosted): that window walks its buttons itself
+        if frame.padHosted == true then
+            if holder == entry then holder = nil end
+            SafeSetPadEnabled(frame, false)
+            if opts.promptBar and type(opts.promptBar.Hide) == "function" then opts.promptBar:Hide() end
+            if hint then hint:Hide() end
+            HideRing()
+            return
+        end
         local isPad = G.IsGamepadStyle() and not fighting
         local shown = (type(frame.IsShown) ~= "function" or frame:IsShown())
         SafeSetPadEnabled(frame, isPad and shown)
@@ -1222,7 +1237,7 @@ function G.AttachNav(frame, opts)
     end
 
     local function HandleButton(button)
-        if not alive or fighting or not G.IsGamepadStyle() then return false end
+        if not alive or fighting or frame.padHosted == true or not G.IsGamepadStyle() then return false end
         local beside = entry.isBeside()
         if beside and holder ~= entry then return false end
         -- handed over by the player, the pad is ours (and a list opened from that panel's) even while a window of
@@ -1292,7 +1307,15 @@ function G.AttachNav(frame, opts)
         elseif button == "PAD2" then
             if beside then
                 holder = nil
-                if type(opts.onCancel) == "function" then Try(opts.onCancel) end
+                if type(opts.onCancel) == "function" then
+                    -- true from it: only a question or a menu was closed, the pad stays here
+                    local ok, stay = Try(opts.onCancel)
+                    if ok and stay == true then
+                        holder = entry
+                        Refresh()
+                        return true
+                    end
+                end
                 Refresh()
                 -- handed over by the game's own shortcut: B goes on to the game, which closes its side of it
                 if entry.given then
@@ -1418,7 +1441,7 @@ function G.AttachNav(frame, opts)
     end
 
     entry.refresh = Refresh
-    function entry.hasItems() return #GetVisibleItems() > 0 or SecureButton() ~= nil end
+    function entry.hasItems() return frame.padHosted ~= true and (#GetVisibleItems() > 0 or SecureButton() ~= nil) end
     if opts.beside then
         entry.popup = opts.hint ~= false
         if entry.popup and type(frame.HookScript) == "function" then
