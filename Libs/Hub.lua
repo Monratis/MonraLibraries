@@ -1981,7 +1981,10 @@ function Hub:BuildGamepad(f)
     end
 
     local function syncHints()
-        if not (nav and f:IsShown() and MonraGamepad.IsGamepadStyle()) then return end
+        -- back on the mouse the buttons take the foot again: the hints leave it
+        local onPad = MonraGamepad.IsGamepadStyle() and true or false
+        padBar:SetShown(onPad)
+        if not (nav and f:IsShown() and onPad) then return end
         local prompts = {}
         local function add(key, label) prompts[#prompts + 1] = { key = key, label = label } end
         if popup() then
@@ -2230,6 +2233,7 @@ function Hub:BuildGamepad(f)
     MonraGamepad.OnStyleChanged(function()
         Hub:Help()
         Hub:SyncFooter()
+        padBar:SetShown(MonraGamepad.IsGamepadStyle() and true or false)
         if f:IsShown() then
             Hub:Refresh() -- the module lines say what the pad does
             syncHints()

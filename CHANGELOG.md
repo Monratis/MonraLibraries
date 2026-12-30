@@ -237,3 +237,7 @@
 - "Gamepad support" switch for all Monra addons: off, the controller is left to the game or another addon (takes a reload).
 - Monra UI's bag settings are a page of Monra UI, without a tab of their own.
 - The CurseForge link of Monra UI leads to its new address.
+
+## 1.4.1.40
+
+- Monra Addons window: going back from the controller to the mouse no longer leaves the button hints over the buttons.
