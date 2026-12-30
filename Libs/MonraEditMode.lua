@@ -652,7 +652,7 @@ local function makeHandle(entry)
     end)
     h:SetScript("OnClick", function(_, button)
         if button == "RightButton" and entry.settings then
-            E.Close()
+            E.Dismiss() -- not Close: that brings the handles back over the settings under the game's editor
             entry.settings()
         end
     end)
@@ -887,7 +887,10 @@ local function resize(dir)
     if not resizable(selected) or inCombat() then return end
     local width = selected.width
     local ok, now = try(width.get)
-    if ok and now then try(width.set, now + dir * width.step) end
+    if ok and now then
+        try(width.set, now + dir * width.step)
+        E.Follow(selected.key) -- what hangs on this block moves with its edge
+    end
     redraw()
 end
 
@@ -1253,6 +1256,10 @@ local function backToGame()
     if not mode and manager and manager.IsShown and manager:IsShown() and not inCombat() and #entries > 0 then
         enter("game")
     end
+end
+
+function E.Dismiss()
+    if mode then leave() end
 end
 
 function E.Close()

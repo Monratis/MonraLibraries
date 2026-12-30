@@ -369,7 +369,7 @@ local function cell(parent, row, width)
     f:SetScript("OnLeave", function() fill(f.bg, STYLE.text, f.shade) end)
     f.label = text(f, "GameFontHighlight", STYLE.text)
     f.label:SetPoint("LEFT", indent, 0)
-    f.label:SetWidth(width - indent - 270)
+    f.label:SetWidth(width - indent - (row.preview and 310 or 270)) -- (a sound has its speaker beside the list)
     f.label:SetWordWrap(false)
     f.label:SetText(row.name)
     if row.applies then rect(f, "ARTWORK", STYLE.accent, 0.5, 18, 7, 2, ROW - 14) end
@@ -1122,7 +1122,7 @@ local function quickRow(parent, index)
     outline(f, STYLE.border, 0.8)
     f.label = text(f, "GameFontHighlightMedium", STYLE.text)
     f.label:SetPoint("LEFT", 14, 0)
-    f.label:SetWidth(360)
+    f.label:SetWidth(320)
     f.label:SetWordWrap(false)
     local function flip()
         change(f.row, not f.row.setting:GetValue())
@@ -1580,7 +1580,7 @@ function Hub:Run(action)
     for window in pairs(bigWindows()) do
         local strata = readable(window:GetFrameStrata())
         if not before[window] and strata ~= "DIALOG" and strata ~= "FULLSCREEN" and strata ~= "FULLSCREEN_DIALOG" then
-            self.frame:Hide()
+            self:MakeWay()
             self.waiting = window
             if not hookedWindows[window] then
                 hookedWindows[window] = true
@@ -1596,9 +1596,17 @@ function Hub:Run(action)
     end
 end
 
+-- out of the way of another window of ours
+function Hub:MakeWay()
+    if not self.frame then return end
+    self.moving = true
+    self.frame:Hide()
+    self.moving = nil
+end
+
 -- "Who does what" takes the window's place; closing it brings Monra Addons back.
 function Hub:OpenConflicts()
-    self.frame:Hide()
+    self:MakeWay()
     MonraConflictCenter:Open()
     local window = MonraConflictCenter.frame
     if not (window and window.HookScript) then return end
@@ -1637,11 +1645,16 @@ local function reloadWindow()
     button(w, "Later", 180, 32, function() w:Hide() end, true):SetPoint("BOTTOMRIGHT", -30, 18)
     table.insert(UISpecialFrames, "MonraReloadFrame") -- Esc is "Later"
     w:Hide()
+    if MonraScale then MonraScale.Register(w) end
+    if MonraGamepad and MonraGamepad.AttachNav then
+        try(MonraGamepad.AttachNav, w, { auto = true, question = true, onCancel = function() w:Hide() end })
+    end
     return w
 end
 
 function Hub:AskReload()
-    if not self.pendingReload or self.frame:IsShown() then return end
+    -- (moving: the window only makes way for another of ours; it is asked when the player closes it)
+    if not self.pendingReload or self.moving or self.frame:IsShown() then return end
     self.pendingReload = nil
     self.reloadWindow = self.reloadWindow or reloadWindow()
     self.reloadWindow:Show()
@@ -1674,7 +1687,7 @@ function Hub:OpenAddon(index)
     local addon = ADDONS[index]
     local run = isLoaded(addon.folder) and SlashCmdList[addon.slash]
     if not run then return end
-    self.frame:Hide()
+    self:MakeWay()
     -- with its settings here, the addon's own command opens its window; an older version only has its settings
     run(self:Model(addon.folder) and addon.window or addon.arg)
 end
@@ -1711,12 +1724,12 @@ Hub:Register("MonraLibraries", function(api)
             return list:GetData()
         end, "The highlight colour: your character's class, or the one the theme comes with.")
     layout:AddInitializer(api.CreateSettingsButtonInitializer("Frames on screen", "Edit UI", function()
-        if MonraHub.frame then MonraHub.frame:Hide() end
+        MonraHub:MakeWay()
         MonraEditMode.Open()
     end, "Every Monra addon's frames on one screen: drag and resize them, with the mouse, the keys or a controller."))
     if MonraKeyboard then
         layout:AddInitializer(api.CreateSettingsButtonInitializer("Chat keyboard", "Open keyboard", function()
-            if MonraHub.frame then MonraHub.frame:Hide() end
+            MonraHub:MakeWay()
             MonraKeyboard.Open()
         end, "An on-screen keyboard for chat: type with the controller or the mouse."))
         S.CreateCheckbox(category, S.RegisterProxySetting(category, "MONRA_KEYBOARD_AUTO", S.VarType.Boolean,
@@ -2196,6 +2209,8 @@ function Hub:BuildGamepad(f)
                 Hub.linkScrim:Hide()
             elseif openMenu() then
                 Hub.menu:Hide()
+            elseif f.results and f.results:IsShown() then
+                f.results:Hide()
             elseif module and module.open then
                 module.open = false
                 Hub:Refresh()
@@ -2501,7 +2516,7 @@ function Hub:Build()
     f.ribbon = ribbon
     ribbon.prices = text(ribbon, "GameFontHighlightSmall", STYLE.text)
     ribbon.prices:SetPoint("LEFT", LEFT, 0)
-    ribbon.prices:SetWidth(580)
+    ribbon.prices:SetWidth(520)
     ribbon.prices:SetWordWrap(true)
     ribbon.warning = text(ribbon, "GameFontNormal", { 1, 0.7, 0.36 })
     ribbon.warning:SetPoint("LEFT", ribbon.prices, "RIGHT", 16, 0)

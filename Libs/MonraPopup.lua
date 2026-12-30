@@ -52,7 +52,8 @@ local function inCombat() return InCombatLockdown and InCombatLockdown() and tru
 -- Esc answers the box on top and nothing else: listed in UISpecialFrames it would close every window with it.
 -- The keyboard is taken out of a fight only: which keys go on to the game cannot be changed during one.
 local function listen(box)
-    local on = not inCombat()
+    -- a box that came up by itself takes no keys at all: Esc stays the window's under it
+    local on = not inCombat() and not box.unprompted
     if on then box:SetPropagateKeyboardInput(true) end
     box:EnableKeyboard(on)
 end
@@ -127,6 +128,7 @@ local function build(key, info)
         run(Popup.Dialogs[key].OnCancel, self, self.data, "clicked")
         if self.shows == asked then self:Hide() end
     end)
+    f.unprompted = info.unprompted and true or false
     f:RegisterEvent("PLAYER_REGEN_DISABLED")
     f:RegisterEvent("PLAYER_REGEN_ENABLED")
     f:SetScript("OnEvent", function(self, event)

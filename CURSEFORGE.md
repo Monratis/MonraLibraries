@@ -1,7 +1,7 @@
 # Monra - Libraries
 
 **Auction house prices for WoW Forever, delivered with your addon updates.** A small data and library addon used by
-Monra - Quest Buddy, Monra - Who Won That and Monra - EasyBags.
+Monra - Quest Buddy, Monra - Who Won That and Monra UI.
 
 ## What it does
 
@@ -24,7 +24,7 @@ Monra - Quest Buddy, Monra - Who Won That and Monra - EasyBags.
 
 - **Monra - Quest Buddy**: finds gear upgrades on the auction house before you have scanned it yourself.
 - **Monra - Who Won That**: values loot when no price addon knows the item.
-- **Monra - EasyBags**: values your bags.
+- **Monra UI**: values your bags.
 
 Your own scans and price addons always come first.
 

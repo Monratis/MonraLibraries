@@ -36,6 +36,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Popup tests failed" }
     lua tests/test_perf.lua
     if ($LASTEXITCODE -ne 0) { throw "Perf tests failed" }
+    lua tests/test_robust.lua
+    if ($LASTEXITCODE -ne 0) { throw "Robust tests failed" }
 } finally {
     Pop-Location
 }

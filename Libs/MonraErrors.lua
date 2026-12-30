@@ -85,8 +85,13 @@ local function makeWindow()
     local hint = w:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     hint:SetPoint("LEFT", title, "RIGHT", 10, 0)
     hint:SetText("Ctrl+A, then Ctrl+C to copy")
-    local close = CreateFrame("Button", nil, w, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", 2, 2)
+    local close = CreateFrame("Button", nil, w)
+    close:SetSize(24, 24)
+    close:SetPoint("TOPRIGHT", -4, -4)
+    local cross = close:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    cross:SetPoint("CENTER")
+    cross:SetText("\195\151")
+    close:SetScript("OnClick", function() w:Hide() end)
     local clear = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
     clear:SetSize(80, 22)
     clear:SetPoint("BOTTOMRIGHT", -10, 8)
@@ -152,6 +157,8 @@ local function open(defer)
     end
 end
 
+local drawn = 0 -- when a repeat last redrew the window
+
 -- one entry per message (repeats are counted); the window opens on each new one
 local function report(msg, stack, defer)
     msg = open_(msg, "<secret message>")
@@ -160,8 +167,13 @@ local function report(msg, stack, defer)
     local e = byKey[key]
     if e then
         e.count = e.count + 1
-        -- not under the fingers of a player who is copying
-        if win and win:IsShown() and not win.edit:HasFocus() then refresh() end
+        -- not under the fingers of a player who is copying, and at most once a second: an error in an OnUpdate
+        -- comes every frame, and the whole report is drawn again each time
+        local now = GetTime and GetTime() or 0
+        if win and win:IsShown() and not win.edit:HasFocus() and now - drawn >= 1 then
+            drawn = now
+            refresh()
+        end
         return
     end
     if #errors >= 100 then return end
@@ -217,7 +229,8 @@ if CreateFrame then
             end
         elseif not (issecretvalue and issecretvalue(addon)) and ours(addon) then
             local act = (issecretvalue and issecretvalue(action)) and "<secret>" or tostring(action)
-            MonraErrors.Report(event .. " (" .. tostring(addon) .. "): " .. act, debugstack and debugstack(2, FRAMES, 0))
+            MonraErrors.Report(event .. " (" .. tostring(addon) .. "): " .. act, debugstack and debugstack(2, FRAMES, 0),
+                true) -- a frame later: this runs inside the blocked call
         end
     end)
 end

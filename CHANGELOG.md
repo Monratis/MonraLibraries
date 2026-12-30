@@ -245,3 +245,11 @@
 ## 1.4.1.41
 
 - Controller: hold View / Select to take the pad to a panel or pop-up of a Monra addon; hold again for the next one, B gives it back. Nothing to type any more.
+
+## 1.4.1.42
+
+- A pop-up that comes up by itself (a friend invite) no longer takes Esc away from the window you are in.
+- Edit UI: right-clicking a block while the game's Edit Mode is open no longer puts the handles back over its settings; resizing a block moves what hangs on it.
+- The reload question takes a controller and no longer appears over another Monra window you have just opened from Monra Addons.
+- Error window: our own close cross; a repeating error redraws it at most once a second; blocked actions are reported a frame later.
+- Monra Addons window: B closes the search results first; three places where long texts could overlap have more room.

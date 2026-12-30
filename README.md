@@ -1,6 +1,6 @@
 # Monra - Libraries
 
-Shared data and tools for Monratis' WoW Forever addons (Monra - Quest Buddy, Monra - Who Won That, Monra - EasyBags).
+Shared data and tools for Monratis' WoW Forever addons (Monra - Quest Buddy, Monra - Who Won That, Monra UI).
 
 - **Auction house prices** for EU and US, every faction and ruleset, published twice a day. Keep the addon
   updated to keep the prices fresh; data older than 14 days is ignored.
