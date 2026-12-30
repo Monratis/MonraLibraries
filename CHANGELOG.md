@@ -241,3 +241,7 @@
 ## 1.4.1.40
 
 - Monra Addons window: going back from the controller to the mouse no longer leaves the button hints over the buttons.
+
+## 1.4.1.41
+
+- Controller: hold View / Select to take the pad to a panel or pop-up of a Monra addon; hold again for the next one, B gives it back. Nothing to type any more.

@@ -851,9 +851,9 @@ local function FindScroll(root)
 end
 
 -- Windows that are not the player's to drive at once: pop-ups, HUD panels, and panels beside a window of the game
--- that has the controller. They take nothing until the player asks (G.PassPad: a key binding, or /mlib pad in a
--- macro), which hands the pad to the next of them in turn and then back. Every pad button is the game's, so none
--- of them is taken for this.
+-- that has the controller. They take nothing until the player asks (G.PassPad: View held, a key binding, or
+-- /mlib pad in a macro), which hands the pad to the next of them in turn and then back. View is only listened to:
+-- a short press does what it always did, and so does the start of a hold.
 local besides = {} -- entries { frame, isBeside(), refresh() }, in the order attached
 local holder      -- the entry that has the pad now
 
@@ -878,6 +878,92 @@ function G.PassPad()
     if holder then holder.given = nil end
     RefreshBesides()
     return holder ~= nil
+end
+
+-- A pop-up (a panel with the line saying how to use it, unlike the ones always on screen) is up and can be taken
+-- to. Who has something else on View (Monra UI's World Map) gives it up for that long.
+function G.PopupWaiting()
+    for i = 1, #besides do
+        local e = besides[i]
+        if e.popup and e.isBeside() and (type(e.frame.IsVisible) ~= "function" or e.frame:IsVisible())
+            and e.hasItems() then
+            return true
+        end
+    end
+    return false
+end
+
+local popupListeners = {}
+function G.OnPopupChanged(fn)
+    popupListeners[#popupListeners + 1] = fn
+end
+
+-- (a frame later: what a pop-up holds is filled in by then)
+local function PopupChanged()
+    if not (_G.C_Timer and _G.C_Timer.After) then return end
+    _G.C_Timer.After(0, function()
+        for i = 1, #popupListeners do pcall(popupListeners[i]) end
+    end)
+end
+
+local VIEW_HOLD = 0.5 -- seconds
+local viewWatch, afterFight
+
+-- View means something of its own there: held in one of these it must not move the pad as well.
+local function ViewTaken()
+    local edit = _G.MonraEditMode
+    if edit and edit.IsOpen and edit.IsOpen() then return true end
+    local map = _G.WorldMapFrame -- View may have just opened it: the pad is not to be taken away from it
+    if map and map.IsShown and map:IsShown() then return true end
+    local ui = _G.MonraUI and _G.MonraUI.UI
+    local paddles = ui and ui.Paddles
+    if paddles and paddles.Uses and paddles.Uses("PADBACK") then return true end
+    local bags = _G.MonraBagFrame -- View opens their search
+    if bags and bags.IsShown and bags:IsShown() then return true end
+    local smart = ui and ui.SmartTriggers
+    if not (smart and smart.Enabled and smart.Enabled() and smart.Slot) then return false end
+    local slot = smart.Slot("PADBACK")
+    return slot ~= nil and slot.hold ~= nil and slot.hold ~= "none"
+end
+
+-- (made out of a fight: letting the game have the press too is a protected call, set once and never again)
+local WatchViewHold
+function WatchViewHold()
+    if viewWatch or type(_G.CreateFrame) ~= "function" or not (_G.C_Timer and _G.C_Timer.After) then return end
+    if _G.InCombatLockdown and _G.InCombatLockdown() then
+        -- the first panel came in a fight: made when it ends
+        if not afterFight then
+            afterFight = _G.CreateFrame("Frame")
+            if afterFight.RegisterEvent then
+                afterFight:RegisterEvent("PLAYER_REGEN_ENABLED")
+                afterFight:SetScript("OnEvent", function(self)
+                    self:UnregisterAllEvents()
+                    WatchViewHold()
+                end)
+            end
+        end
+        return
+    end
+    local watch = _G.CreateFrame("Frame", nil, _G.UIParent)
+    if not (watch and watch.EnableGamePadButton and watch.SetPropagateKeyboardInput) then return end
+    viewWatch = watch
+    if watch.SetFrameStrata then watch:SetFrameStrata("TOOLTIP") end
+    watch:EnableGamePadButton(true)
+    watch:SetPropagateKeyboardInput(true)
+    local press = 0
+    watch:SetScript("OnGamePadButtonDown", function(_, button)
+        if button ~= "PADBACK" then return end
+        press = press + 1
+        local mine = press
+        _G.C_Timer.After(VIEW_HOLD, function()
+            if mine ~= press or not G.IsGamepadStyle() or ViewTaken() then return end
+            if _G.InCombatLockdown and _G.InCombatLockdown() then return end
+            G.PassPad()
+        end)
+    end)
+    watch:SetScript("OnGamePadButtonUp", function(_, button)
+        if button == "PADBACK" then press = press + 1 end
+    end)
 end
 
 -- Hands the pad to one of those windows by name (the player asked for it some other way, e.g. a shortcut of the
@@ -995,7 +1081,7 @@ function G.AttachNav(frame, opts)
     end
     local function Waiting() return entry.isBeside() and holder ~= entry end
     local hint = opts.beside and opts.hint ~= false
-        and G.CreatePromptBar(frame, { { key = "/mlib pad", label = "Use with the pad" } },
+        and G.CreatePromptBar(frame, { { key = "View", label = "Hold to use" } },
         { height = 20, below = true })
     local focused, hovered -- auto: the widget that has the focus, and the one showing its tooltip
     local fresh = true -- auto: just opened or turned to another page, and the pad has not been pressed yet
@@ -1333,7 +1419,16 @@ function G.AttachNav(frame, opts)
 
     entry.refresh = Refresh
     function entry.hasItems() return #GetVisibleItems() > 0 or SecureButton() ~= nil end
-    if opts.beside then besides[#besides + 1] = entry end
+    if opts.beside then
+        entry.popup = opts.hint ~= false
+        if entry.popup and type(frame.HookScript) == "function" then
+            pcall(frame.HookScript, frame, "OnShow", PopupChanged)
+            pcall(frame.HookScript, frame, "OnHide", PopupChanged)
+            PopupChanged()
+        end
+        besides[#besides + 1] = entry
+        WatchViewHold()
+    end
 
     local unsub = G.OnStyleChanged(Refresh)
     Refresh()

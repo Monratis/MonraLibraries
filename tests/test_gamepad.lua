@@ -526,6 +526,56 @@ do
     _G.InputIconTextureSetUtility = nil
 end
 
+-- View held hands the pad to a panel; a tap does not
+do
+    clearGlobals()
+    local timers, watch = {}, nil
+    local function frame()
+        local f = { scripts = {}, shown = true }
+        return setmetatable(f, { __index = function(_, k)
+            if k == "SetScript" then return function(self, n, fn) self.scripts[n] = fn end end
+            if k == "IsVisible" or k == "IsShown" then return function(self) return self.shown end end
+            if k == "SetPropagateKeyboardInput" then return function(self, v) self.propagate = v end end
+            if k:find("^Get") then return function() return nil end end
+            return function() return frame() end
+        end })
+    end
+    _G.CreateFrame = function()
+        local f = frame()
+        local set = f.SetPropagateKeyboardInput
+        f.SetPropagateKeyboardInput = function(self, v) watch = watch or self set(self, v) end
+        return f
+    end
+    _G.C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
+    _G.IsUsingGamepad = function() return true end
+    dofile("Libs/MonraGamepad.lua")
+    local pad = MonraGamepad
+    pad._ResetForTest()
+    local passed = 0
+    local real = pad.PassPad
+    pad.PassPad = function() passed = passed + 1 return real() end
+    local panel = frame()
+    pad.AttachNav(panel, { beside = true, hint = false, getItems = function() return { frame() } end })
+    check("the watch lets the game have the press", watch and watch.propagate, true)
+    local function run() local t = timers timers = {} for _, fn in ipairs(t) do fn() end end
+    watch.scripts.OnGamePadButtonDown(watch, "PADBACK")
+    watch.scripts.OnGamePadButtonUp(watch, "PADBACK")
+    run()
+    check("a tap of View passes nothing", passed, 0)
+    watch.scripts.OnGamePadButtonDown(watch, "PADBACK")
+    run()
+    check("View held passes the pad", passed, 1)
+    check("a panel without the hint line is no pop-up", pad.PopupWaiting(), false)
+    pad.AttachNav(frame(), { beside = true, getItems = function() return { frame() } end })
+    check("a pop-up waits", pad.PopupWaiting(), true)
+    _G.WorldMapFrame = { IsShown = function() return true end }
+    watch.scripts.OnGamePadButtonDown(watch, "PADBACK")
+    run()
+    check("not away from the map View has opened", passed, 1)
+    _G.WorldMapFrame = nil
+    _G.C_Timer, _G.IsUsingGamepad = nil, nil
+end
+
 if failed > 0 then
     print("FAILURES: " .. failed)
     os.exit(1)
