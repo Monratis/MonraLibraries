@@ -578,13 +578,23 @@ do
     run()
     check("View held passes the pad", passed, 1)
     check("a panel without the hint line is no pop-up", pad.PopupWaiting(), false)
-    pad.AttachNav(frame(), { beside = true, getItems = function() return { frame() } end })
+    local popup = frame()
+    pad.AttachNav(popup, { beside = true, getItems = function() return { frame() } end })
     check("a pop-up waits", pad.PopupWaiting(), true)
     _G.WorldMapFrame = { IsShown = function() return true end }
     watch.scripts.OnGamePadButtonDown(watch, "PADBACK")
     run()
     check("not away from the map View has opened", passed, 1)
     _G.WorldMapFrame = nil
+    pad.GivePad(popup)
+    passed = 0
+    check("the pop-up has the pad", pad.HasPad(popup), true)
+    _G.GetBindingAction = function() return "CLICK WhoWonThatPadPADBACK:LeftButton" end
+    watch.scripts.OnGamePadButtonDown(watch, "PADBACK")
+    check("View bound by another addon takes the pad off our panel", pad.HasPad(popup), false)
+    run()
+    check("and held it passes nothing", passed, 0)
+    _G.GetBindingAction = nil
     _G.C_Timer, _G.IsUsingGamepad = nil, nil
 end
 

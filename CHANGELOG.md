@@ -266,3 +266,8 @@
 - Controller: the on-screen keyboard also fills the text fields of question boxes, Monra Addons and Edit UI.
 - Controller: holding View reaches a pop-up that just came up before a panel that is always there.
 - Controller: B on a question inside a window closes only the question.
+
+## 1.4.1.45
+
+- Controller: while another addon has a button on View (the roll pick of Who Won That), View is its own: holding it
+  does not move the pad, and a panel that had the pad lets go of it.

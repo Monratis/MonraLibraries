@@ -913,8 +913,15 @@ end
 local VIEW_HOLD = 0.5 -- seconds
 local viewWatch, afterFight
 
+-- A button of another addon's is bound to View just now (the roll pick of Who Won That): that press is its own.
+local function ViewClaimed()
+    local action = _G.GetBindingAction and _G.GetBindingAction("PADBACK", true)
+    return type(action) == "string" and action:sub(1, 6) == "CLICK "
+end
+
 -- View means something of its own there: held in one of these it must not move the pad as well.
 local function ViewTaken()
+    if ViewClaimed() then return true end
     local edit = _G.MonraEditMode
     if edit and edit.IsOpen and edit.IsOpen() then return true end
     local map = _G.WorldMapFrame -- View may have just opened it: the pad is not to be taken away from it
@@ -959,6 +966,11 @@ function WatchViewHold()
         if button ~= "PADBACK" then return end
         press = press + 1
         local mine = press
+        -- (and a panel of ours that has the pad lets go of it: it would eat the D-pad and A meant for that button)
+        if holder and ViewClaimed() and not (_G.InCombatLockdown and _G.InCombatLockdown()) then
+            holder = nil
+            RefreshBesides()
+        end
         _G.C_Timer.After(VIEW_HOLD, function()
             if mine ~= press or not G.IsGamepadStyle() or ViewTaken() then return end
             if _G.InCombatLockdown and _G.InCombatLockdown() then return end
