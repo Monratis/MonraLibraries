@@ -1731,10 +1731,10 @@ Hub:Register("MonraLibraries", function(api)
         layout:AddInitializer(api.CreateSettingsButtonInitializer("Chat keyboard", "Open keyboard", function()
             MonraHub:MakeWay()
             MonraKeyboard.Open()
-        end, "An on-screen keyboard for chat: type with the controller or the mouse."))
+        end, "An on-screen keyboard: type with the controller or the mouse."))
         S.CreateCheckbox(category, S.RegisterProxySetting(category, "MONRA_KEYBOARD_AUTO", S.VarType.Boolean,
-            "Keyboard opens with the chat (controller)", true, MonraKeyboard.Auto, MonraKeyboard.SetAuto),
-            "Under the Gamepad UI, opening the game's chat (Start menu, Chat) brings the on-screen keyboard up.")
+            "Keyboard opens by itself (controller)", true, MonraKeyboard.Auto, MonraKeyboard.SetAuto),
+            "Under the Gamepad UI, the chat, the mail's fields and Monra windows' own fields (prices, amounts, searches, macros) bring the on-screen keyboard up.")
         S.CreateDropdown(category, S.RegisterProxySetting(category, "MONRA_KEYBOARD_LANGUAGE", S.VarType.String,
             "Keyboard letters", "auto", MonraKeyboard.LanguageChoice, MonraKeyboard.SetLanguage), function()
                 local list = S.CreateControlTextContainer()

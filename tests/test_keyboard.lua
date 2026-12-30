@@ -71,6 +71,7 @@ check("takes the box's channel", K.Channel().type, "PARTY")
 check("A is bound", bindings.PAD1, "CLICK MonraKeyboardPadtype:LeftButton")
 check("B is bound", bindings.PAD2, "CLICK MonraKeyboardPadclose:LeftButton")
 
+K.SetLanguage("pl") -- chosen in the options: its letters are held for
 -- the highlight starts on q
 K.Press("type")
 K.Press("shift")
@@ -79,13 +80,20 @@ K.Press("type")
 K.Press("space")
 K.Move("LEFT")
 K.Move("DOWN")
-K.Move("DOWN")
-K.Move("DOWN") -- the Polish row
+K.Move("DOWN") -- z, which holds a Polish letter
 K.Press("shift")
-K.Press("type")
-check("typed, one capital each shift", K.Text(), "qW Ą")
+K.Press("alt")
+check("typed, one capital each shift", K.Text(), "qW Ż")
 K.Press("back")
 check("delete takes a whole Polish letter", K.Text(), "qW ")
+do -- A held on a key types its corner letter; let go, nothing more is typed
+    local a = MonraKeyboardPadtype.scripts.OnClick
+    a(MonraKeyboardPadtype, "LeftButton", true)
+    MonraKeyboardFrame.scripts.OnUpdate(MonraKeyboardFrame, 0.5)
+    a(MonraKeyboardPadtype, "LeftButton", false)
+    check("held A types the corner letter once", K.Text(), "qW ż")
+    K.Press("back")
+end
 
 K.Move("DOWN")
 check("down reaches the bottom row", K.Focused().id, "shift")
@@ -168,10 +176,11 @@ local function keyAt(language)
     K.Open()
     return K.Focused() and K.Focused().value
 end
+K.SetLanguage("auto")
 GetLocale = function() return "deDE" end
 check("as the game: German", K.Language(), "de")
 GetLocale = function() return "enGB" end
-check("an English client keeps Polish letters", K.Language(), "pl")
+check("an English client gets the plain English keyboard", K.Language(), "en")
 K.SetLanguage("auto")
 check("auto on English client uses English quick phrases", K.Suggestions("")[1] and K.Suggestions("")[1].text, "Thanks!")
 local autoEn = K.Suggestions("th")
@@ -195,8 +204,14 @@ K.SetLanguage("ru")
 while K.Text() ~= "" do K.Press("back") end
 K.Close()
 K.Open()
-while K.Focused().value ~= "й" do
-    if K.Focused().id or K.Focused().suggestIndex or K.Focused().value:match("%d") then K.Press("DOWN") else K.Press("LEFT") end
+-- walk the rows until the key is under the highlight (bounded: a missing key fails, never loops)
+for _ = 1, 10 do
+    for _ = 1, 14 do
+        if K.Focused().value == "й" then break end
+        K.Press("LEFT")
+    end
+    if K.Focused().value == "й" then break end
+    K.Press("DOWN")
 end
 type_({ "shift", "type", "type" })
 check("Cyrillic, with its capital", K.Text(), "Йй")
@@ -337,6 +352,75 @@ do
     MonraKeyboardFrame.SetPoint = oldGetPoint
     K.Close()
     ChatFrame1, ChatFrame1Tab, DEFAULT_CHAT_FRAME, SELECTED_CHAT_FRAME = nil, nil, nil, nil
+end
+
+-- filling another window's field: typed text goes into it, the chat draft stays
+do
+    local K = MonraKeyboard
+    combat, pad = false, true
+    K.Close()
+    K.Open({ type = "SAY" })
+    K.Press("shift")
+    local draft = K.Text()
+    K.Close()
+    local mail = widget("EditBox", "TestMailBox")
+    mail.value_ = "Bo"
+    mail.GetText = function(self) return self.value_ end
+    mail.HasFocus = function() return true end
+    mail.IsForbidden = function() return false end
+    mail.IsNumeric = function() return false end
+    mail.GetParent = function() end
+    local stepped
+    SendMailSubjectEditBox = { SetFocus = function() stepped = 1 end }
+    mail.name, _G.SendMailNameEditBox = "SendMailNameEditBox", mail
+    MonraUIMail = { Recipients = { Collect = function()
+        return { { target = "Bony Silverhand", enabled = true }, { target = "Frodo", enabled = true } }
+    end } }
+    GetCurrentKeyBoardFocus = function() return mail end
+    K.Watch()
+    check("a field opens the keyboard", K.IsOpen(), true)
+    check("it starts with the field's text", K.Text(), "Bo")
+    K.Press("space")
+    check("typing shows in the field", mail.value_, "Bo ")
+    K.Press("back")
+    check("deleting too", mail.value_, "Bo")
+    check("known names are offered", K.Suggestions("Bo")[1].text, "Bony Silverhand")
+    K.Press("next")
+    check("RB goes to the next field", stepped, 1)
+    local lines = #sent
+    K.Press("send")
+    check("Done closes", K.IsOpen(), false)
+    check("and sends no chat", #sent, lines)
+    check("the chat draft is back", K.Text(), draft)
+
+    -- a Monra window's own box is told the player typed; its number is replaced; other boxes are left alone
+    local price = widget("EditBox", "TestPriceBox")
+    local told
+    price.value_ = "12"
+    price.GetText = function(self) return self.value_ end
+    price.HasFocus = function() return true end
+    price.IsForbidden = function() return false end
+    price.IsNumeric = function() return true end
+    price.GetParent = function() end
+    price.GetScript = function() return function(self, byPlayer) if byPlayer then told = self.value_ end end end
+    GetCurrentKeyBoardFocus = function() return price end
+    K.Watch()
+    check("a box that did not ask for the keyboard gets none", K.IsOpen(), false)
+    GetCurrentKeyBoardFocus = function() end
+    K.Watch()
+    price.monraField = true
+    GetCurrentKeyBoardFocus = function() return price end
+    K.Watch()
+    check("a Monra box opens it", K.IsOpen(), true)
+    for _ = 1, 6 do if not (K.Focused().value or ""):match("^%d$") then K.Move("UP") end end
+    K.Press("type")
+    check("the first digit replaces the number", price.value_:len(), 1)
+    check("and the window hears it as typed", told, price.value_)
+    price.value_ = "70"
+    K.Press("back")
+    check("a change made elsewhere is kept", price.value_, "7")
+    K.Close()
+    GetCurrentKeyBoardFocus = nil
 end
 
 K.SetLanguage("auto")

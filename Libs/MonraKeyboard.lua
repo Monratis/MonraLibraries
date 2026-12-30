@@ -9,16 +9,30 @@
 --
 --   MonraKeyboard.Open(channel)  channel: nil (the last one used) or { type, target }
 --   MonraKeyboard.Close(), Toggle(), IsOpen(), Press(key), Move(direction), Send()
+--
+-- It also fills text fields: the mail's three, and a Monra window's own box that says `box.monraField = true`. With
+-- the pad, such a field that takes the focus gets the keyboard beside its window. What is typed shows in the field at
+-- once, Send becomes Done, and in the mail LB / RB go to the field before or after. Other addons' and the game's other
+-- boxes are left alone: text set by an addon taints what their scripts build from it, and boxes to copy from must not
+-- be written into. A `monraField` box's OnTextChanged is called as if the player had typed.
 
 local K = {}
 MonraKeyboard = K
 
-local KEY_W, KEY_H, GAP, PAD = 46, 38, 4, 12
+local KEY_W, KEY_H, GAP, PAD = 46, 38, 6, 14
 local COLS = 10 -- of the usual row, which sets the window's width; a row with more has narrower keys
 local MOST = 12
-local SUGGEST_H, SUGGEST_COUNT = 26, 4
+local SUGGEST_H, SUGGEST_COUNT = 24, 4
+-- from the top: the channel with LB / RB, the line, the suggestions, the keys, the row of controls
+local HEAD_H, FIELD_H, APART, EXTRA_H = 24, 36, 12, 32
+local FIELD_TOP = PAD + HEAD_H + 6
+local SUGGEST_TOP = FIELD_TOP + FIELD_H + 8
+local KEY_TOP = SUGGEST_TOP + SUGGEST_H + APART
+local EXTRA_TOP = KEY_TOP + 4 * (KEY_H + GAP) + 3
+local CONTROL_TOP = EXTRA_TOP + EXTRA_H + 9
 local MAX_WORDS = 200
 local LIMIT = 255 -- the game's longest message, in bytes
+local FIELD_LIMIT = 2000 -- another field cuts to its own length
 local REPEAT_AFTER, REPEAT_EVERY = 0.4, 0.09
 
 local function split(line)
@@ -37,10 +51,10 @@ local DIGITS = "1 2 3 4 5 6 7 8 9 0"
 local QWERTY = { "q w e r t y u i o p", "a s d f g h j k l ?", "z x c v b n m , . !" }
 local function qwerty(extra) return page(DIGITS, QWERTY[1], QWERTY[2], QWERTY[3], extra) end
 
--- The letters of each language; five rows each.
+-- The letters of each language; four or five rows each.
 local LAYOUTS = {
     en = qwerty([[' " - : ; ( ) / + =]]),
-    pl = qwerty("ą ć ę ł ń ó ś ź ż '"),
+    pl = page(DIGITS, QWERTY[1], QWERTY[2], QWERTY[3]), -- its own letters are held for (ALT)
     de = page(DIGITS, "q w e r t z u i o p", "a s d f g h j k l ?", "y x c v b n m , . !", "ä ö ü ß é ' - : ( )"),
     fr = page(DIGITS, "a z e r t y u i o p", "q s d f g h j k l m", "w x c v b n ' , . ?", "é è ê à â ç ù û î ô"),
     es = page(DIGITS, "q w e r t y u i o p", "a s d f g h j k l ñ", "z x c v b n m , . ?", "á é í ó ú ü ¿ ¡ ! '"),
@@ -48,14 +62,17 @@ local LAYOUTS = {
     pt = qwerty("á â ã à ç é ê í ó ô õ ú"),
     ru = page(DIGITS, "й ц у к е н г ш щ з х ъ", "ф ы в а п р о л д ж э ?", "я ч с м и т ь б ю , . !", "ё - : ; ( ) \" ' + ="),
 }
+-- A letter held down (A on the pad, the right button of the mouse) types the second letter shown in its corner.
+local ALT = { pl = { a = "ą", c = "ć", e = "ę", l = "ł", n = "ń", o = "ó", s = "ś", x = "ź", z = "ż" } }
+local HOLD = 0.35
 local SYMBOLS = page(DIGITS, "+ - * / = % _ ~ ^ |", "( ) [ ] { } < > @ #", [[: ; " $ & \ , . ! ?]], [[' - € £ ° § « » … •]])
 
 K.LANGUAGES = {
     { "auto", "As the game" }, { "en", "English" }, { "pl", "Polski" }, { "de", "Deutsch" }, { "fr", "Français" },
     { "es", "Español" }, { "it", "Italiano" }, { "pt", "Português" }, { "ru", "Русский" },
 }
--- The game has no Polish client: Polish players run an English one, so that is what "As the game" gives there.
-local LOCALES = { enUS = "pl", enGB = "pl", deDE = "de", frFR = "fr", esES = "es", esMX = "es", itIT = "it",
+-- An English client gets the plain English keyboard; the others are picked in the options (Keyboard letters).
+local LOCALES = { enUS = "en", enGB = "en", deDE = "de", frFR = "fr", esES = "es", esMX = "es", itIT = "it",
     ptBR = "pt", ptPT = "pt", ruRU = "ru" }
 
 function K.LanguageChoice()
@@ -71,7 +88,7 @@ function K.Language()
 end
 
 -- Word predictions and quick phrases follow the player's explicit choice, or the client's real language on "auto"
--- (an English client gets English suggestions even though its keyboard keeps Polish letters).
+-- (whatever letters the keyboard shows).
 local SUGGEST_LOCALES = { enUS = "en", enGB = "en", deDE = "de", frFR = "fr", esES = "es", esMX = "es",
     itIT = "it", ptBR = "pt", ptPT = "pt", ruRU = "ru" }
 
@@ -138,19 +155,19 @@ end
 
 -- the bottom row: id, text, columns taken, the pad button that does it
 local CONTROLS = {
-    { "shift", "Shift", 1.5, "PADLTRIGGER" },
-    { "symbols", "#+=", 1.3, "PADRTRIGGER" },
-    { "space", "Space", 2.4, "PAD4", "KEY_SPACE" },
-    { "back", "Delete", 1.6, "PAD3", "DELETE" },
-    { "send", "Send", 1.8, "PADFORWARD", "SEND_LABEL" },
-    { "close", "Close", 1.4, "PAD2", "CLOSE" },
+    { "shift", "Shift", 1.6, "PADLTRIGGER" },
+    { "symbols", "#+=", 1.4, "PADRTRIGGER" },
+    { "space", "Space", 2.1, "PAD4", "KEY_SPACE" },
+    { "back", "Delete", 1.7, "PAD3", "DELETE" },
+    { "send", "Send", 1.7, "PADFORWARD", "SEND_LABEL" },
+    { "close", "Close", 1.6, "PAD2", "CLOSE" },
 }
 -- what the pad's buttons do while the keyboard is up; `held` ones repeat
 local BINDINGS = {
     { "PADDUP", "UP", true }, { "PADDDOWN", "DOWN", true }, { "PADDLEFT", "LEFT", true },
     { "PADDRIGHT", "RIGHT", true }, { "PAD1", "type" }, { "PAD2", "close" }, { "PAD3", "back", true },
     { "PAD4", "space" }, { "PADLTRIGGER", "shift" }, { "PADRTRIGGER", "symbols" }, { "PADLSHOULDER", "previous" },
-    { "PADRSHOULDER", "next" }, { "PADFORWARD", "send" },
+    { "PADRSHOULDER", "next" }, { "PADFORWARD", "send" }, { "PADRSTICK", "take" },
 }
 
 local whispers = {}   -- names, the latest first
@@ -188,6 +205,8 @@ local PHRASES = {
 }
 
 local text, shift, at = "", false, 1 -- at: the page of keys
+local field           -- the text field being filled: { box, title, step, names, numeric }; nil while writing chat
+local chatDraft       -- the chat line kept while a field is filled
 
 local function savedWords()
     MonraLibrariesDB = MonraLibrariesDB or {}
@@ -252,7 +271,16 @@ function K.Suggestions(current)
     end
     local prefix = line:match("(%S+)$")
     local trailingSpace = line:match("%s$") ~= nil
+    if field and field.names then -- a name to mail: the people we can mail, the whole line replaced
+        local low = utf8lower(line)
+        for _, name in ipairs(field.names()) do
+            if name ~= line and utf8lower(name):sub(1, #low) == low then push(name, "phrase") end
+        end
+        return out
+    end
+    if field and field.numeric then return out end
     if line:match("^%s*$") then
+        if field then return out end -- the quick phrases are chat
         for _, p in ipairs(quickPhrases()) do push(p, "phrase") end
         return out
     end
@@ -299,7 +327,9 @@ local pool = {}       -- pool[r] = the key buttons of a row, shown or not
 local row, col = 3, 1
 local channel         -- { type, target, label }
 local held, wait
+local pressed         -- A is down on a key: { wait, done } until it is let go
 local bound = false
+local TYPE_HERE, DONE = "Type here...", "Done"
 
 local function say(message)
     print("|cff66ccffMonra - Libraries:|r " .. message)
@@ -406,13 +436,99 @@ end
 
 function K.Text() return text end
 
+-- A plate with its corners cut, so it reads as rounded with no texture of its own. In bands that do not overlap: a
+-- see-through colour would otherwise add up where they cross.
+local BANDS = { -- corner cut, distance from the edge, height
+    { 3, 0, 1 }, { 1, 1, 2 } }
+local function plate(parent, layer, sub, inset)
+    local pieces = {}
+    local function piece()
+        local t = parent:CreateTexture(nil, layer, nil, sub)
+        pieces[#pieces + 1] = t
+        return t
+    end
+    for _, end_ in ipairs({ { "TOP", -1 }, { "BOTTOM", 1 } }) do
+        for _, band in ipairs(BANDS) do
+            local t = piece()
+            local x, y = inset + band[1], end_[2] * (inset + band[2])
+            t:SetPoint(end_[1] .. "LEFT", x, y)
+            t:SetPoint(end_[1] .. "RIGHT", -x, y)
+            t:SetHeight(band[3])
+        end
+    end
+    local middle = piece()
+    middle:SetPoint("TOPLEFT", inset, -inset - 3)
+    middle:SetPoint("BOTTOMRIGHT", -inset, inset + 3)
+    return pieces
+end
+
+local function fill(pieces, color, alpha)
+    for _, t in ipairs(pieces) do MonraTheme.Fill(t, color, alpha) end
+end
+
+local WHITE, BLACK = { 1, 1, 1 }, { 0, 0, 0 }
+
+local function strip(parent, color, alpha, point, other, y)
+    local t = parent:CreateTexture(nil, "BORDER")
+    t:SetColorTexture(color[1], color[2], color[3], alpha)
+    t:SetPoint(point, 3, y)
+    t:SetPoint(other, -3, y)
+    t:SetHeight(1)
+    return t
+end
+
+-- The kinds of key: letters stand out; signs and the language's own letters step back; Done is the accent.
+local function dress(b, kind)
+    local style = MonraTheme.STYLE
+    local accent = kind == "done" or kind == "on"
+    fill(b.edge, accent and style.trim or BLACK, accent and 0.9 or 0.55)
+    fill(b.bg, style.panel, 1)
+    local light = (kind == "key" and 0.035) or (kind == "control" and 0.015) or (kind == "tag" and 0.01) or 0
+    fill(b.light, accent and style.trim or WHITE, accent and 0.22 or light)
+    b.top:SetShown(kind ~= "tag")
+    MonraTheme.Text(b.text, (kind == "extra" or kind == "close") and style.dim or kind == "tag" and style.heading
+        or WHITE)
+end
+
+local function button(parent, width, height, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(width, height)
+    b.edge = plate(b, "BACKGROUND", -3, 0)
+    b.bg = plate(b, "BACKGROUND", -2, 1)
+    b.light = plate(b, "BACKGROUND", -1, 1)
+    b.top = strip(b, WHITE, 0.09, "TOPLEFT", "TOPRIGHT", -1)
+    local over = b:CreateTexture(nil, "HIGHLIGHT")
+    over:SetPoint("TOPLEFT", 1, -1)
+    over:SetPoint("BOTTOMRIGHT", -1, 1)
+    over:SetColorTexture(1, 1, 1, 0.1)
+    b.over = over
+    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    b.text:SetPoint("CENTER")
+    b.text:SetFont(fontFile(), 20, "")
+    b:SetScript("OnClick", onClick)
+    return b
+end
+
+-- a line round a frame, `out` pixels outside it
+local function outline(parent, color, alpha, out, thick, layer)
+    for _, edge in ipairs({ { "TOPLEFT", -1, 1, "TOPRIGHT", 1, 1, true }, { "BOTTOMLEFT", -1, -1, "BOTTOMRIGHT", 1, -1, true },
+        { "TOPLEFT", -1, 1, "BOTTOMLEFT", -1, -1 }, { "TOPRIGHT", 1, 1, "BOTTOMRIGHT", 1, -1 } }) do
+        local line = parent:CreateTexture(nil, layer or "OVERLAY")
+        MonraTheme.Fill(line, color, alpha)
+        line:SetPoint(edge[1], edge[2] * out, edge[3] * out)
+        line:SetPoint(edge[4], edge[5] * out, edge[6] * out)
+        if edge[7] then line:SetHeight(thick) else line:SetWidth(thick) end
+    end
+end
+
 -- puts the current page on the buttons; a row with fewer or more keys than usual has wider or narrower ones
 local function layout()
     local all = pages()
     at = (at - 1) % #all + 1
     local width = COLS * KEY_W + (COLS - 1) * GAP
-    local keyTop = -PAD - 72 - SUGGEST_H - GAP
-    for r, keys in ipairs(all[at]) do
+    local letters = ALT[K.Language()]
+    for r = 1, 5 do
+        local keys = all[at][r] or {}
         local each = (width - (#keys - 1) * GAP) / #keys
         rows[r + 1] = {}
         for c = 1, MOST do
@@ -421,14 +537,27 @@ local function layout()
             if key then
                 rows[r + 1][c] = b
                 b.value = shift and upper(key) or key
+                local alt = at == 1 and letters and letters[key]
+                b.alt = alt and (shift and upper(alt) or alt) or nil
+                b.hint:SetText(b.alt or "")
                 b.text:SetText(b.value == "|" and "||" or b.value)
                 b.left, b.width = (c - 1) * (each + GAP), each
-                b:SetSize(each, KEY_H)
+                local extra = r == 5 and at == 1
+                b:SetSize(each, r == 5 and EXTRA_H or KEY_H)
                 b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", PAD + b.left, keyTop - (r - 1) * (KEY_H + GAP))
+                b:SetPoint("TOPLEFT", PAD + b.left, r == 5 and -EXTRA_TOP or -KEY_TOP - (r - 1) * (KEY_H + GAP))
+                b.text:SetFont(fontFile(), extra and 16 or 20, "")
+                dress(b, (extra or at == 1 and r > 1 and key:match("^%p$")) and "extra" or "key")
             end
         end
     end
+    local top = all[at][5] and CONTROL_TOP or CONTROL_TOP - EXTRA_H - 6
+    for _, b in ipairs(rows[7]) do
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", PAD + b.left, -top)
+    end
+    frame:SetHeight(top + KEY_H + PAD)
+    if row < 7 and not (rows[row] and #rows[row] > 0) then row = row - 1 end
     if rows[row] and #rows[row] > 0 then col = math.min(col, #rows[row]) end
 end
 
@@ -450,9 +579,10 @@ local function refreshSuggestions()
                 b.left, b.width = (i - 1) * (each + GAP), each
                 b:SetSize(each, SUGGEST_H)
                 b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", PAD + b.left, -PAD - 72)
+                b:SetPoint("TOPLEFT", PAD + b.left, -SUGGEST_TOP)
                 b.text:SetText((entry.text:gsub("|", "||")))
-                MonraTheme.Text(b.text, entry.kind == "phrase" and MonraTheme.STYLE.heading or MonraTheme.STYLE.text)
+                dress(b, "tag")
+                if entry.kind ~= "phrase" then MonraTheme.Text(b.text, MonraTheme.STYLE.text) end
                 active[#active + 1] = b
             end
         end
@@ -472,13 +602,19 @@ local function refresh()
     if not frame then return end
     local shown = text
     if shown == "" then
-        frame.line:SetText("Type a message...")
+        frame.line:SetText(field and TYPE_HERE or "Type a message...")
+        frame.line:SetJustifyH("LEFT")
         MonraTheme.Text(frame.line, MonraTheme.STYLE.dim)
     else
         frame.line:SetText(shown:gsub("|", "||") .. "_")
+        -- a long line shows its end, where the typing is
+        local need = frame.line.GetStringWidth and frame.line:GetStringWidth()
+        frame.line:SetJustifyH(type(need) == "number" and need > COLS * KEY_W and "RIGHT" or "LEFT")
         MonraTheme.Text(frame.line, MonraTheme.STYLE.text)
     end
-    frame.channel:SetText(channel and channel.label or "")
+    local title = field and field.title or channel and channel.label or ""
+    frame.channel:SetText((title:gsub(":%s*$", "")))
+    frame.send.text:SetText(field and word("DONE", DONE) or word("SEND_LABEL", "Send"))
     local lang = K.Language()
     if shownAt ~= at or shownLang ~= lang or shownShift ~= shift then
         layout()
@@ -487,11 +623,33 @@ local function refresh()
     refreshSuggestions()
     for _, b in ipairs(rows[#rows]) do
         local on = (b.id == "shift" and shift) or (b.id == "symbols" and at > 1)
-        MonraTheme.Fill(b.bg, on and MonraTheme.STYLE.strong or MonraTheme.STYLE.panel)
+        dress(b, on and "on" or b.id == "send" and "done" or b.id == "close" and "close" or "control")
     end
 end
 
+-- the field may change under us (the real keyboard, a recipient picked with the mouse): edit what it holds now
+local function read()
+    if not field then return end
+    local now = plain(field.box:GetText())
+    if type(now) == "string" then text = now end
+end
+
+-- what is typed goes into the field at once; the field may cut it to its own length
+local function write()
+    if not field then return end
+    local box = field.box
+    box:SetText(text)
+    -- SetText tells the window the player did not type this: our own boxes are told again that they did
+    local typed = box.monraField and box:GetScript("OnTextChanged")
+    if typed then
+        local ok, err = pcall(typed, box, true)
+        if not ok and geterrorhandler then geterrorhandler()(err) end
+    end
+    read()
+end
+
 function K.AcceptSuggestion(index)
+    read()
     local list = K.Suggestions(text)
     local entry = list[index]
     if not entry then return false end
@@ -505,20 +663,29 @@ function K.AcceptSuggestion(index)
     if #piece > LIMIT then return false end
     text = piece
     shift = false
+    if field then field.fresh = false end
+    write()
     refresh()
     return true
 end
 
 local function add(piece)
-    if #text + #piece > LIMIT then return end
+    if field and field.numeric then
+        if not piece:match("^%d+$") then return end
+        if field.fresh then text = "" end -- the first digit replaces the number, as with the field's highlight
+    end
+    if field then field.fresh = false end
+    if #text + #piece > (field and FIELD_LIMIT or LIMIT) then return end
     text = text .. piece
 end
 
 local function backspace()
+    if field then field.fresh = false end
     text = text:gsub("[%z\1-\127\194-\244][\128-\191]*$", "")
 end
 
 function K.Send()
+    if field then return K.Close() end -- the field already has it
     if not channel then return end
     local line = text:match("^%s*(.-)%s*$")
     if line == "" then return K.Close() end
@@ -555,12 +722,12 @@ local function stand()
         return
     end
     ring:ClearAllPoints()
-    ring:SetPoint("TOPLEFT", b, "TOPLEFT", -2, 2)
-    ring:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 2, -2)
+    ring:SetPoint("TOPLEFT", b, "TOPLEFT") -- on the key itself: only its glow reaches into the gap
+    ring:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT")
     ring:Show()
     -- the bottom row already names its own buttons
     if row < #rows then
-        mark(b, "PAD1", { size = 20, point = "BOTTOMRIGHT", x = -5, y = 6 })
+        mark(b, "PAD1", { size = 18, point = "BOTTOMRIGHT", x = -7, y = 8 })
         markedKey = b
     end
 end
@@ -593,6 +760,7 @@ end
 
 -- A key or a control: "type" presses the highlighted one.
 function K.Press(action)
+    read()
     if action == "type" then
         local b = focused()
         if not b then return end
@@ -610,13 +778,28 @@ function K.Press(action)
         if b.id then return K.Press(b.id) end
         add(b.value)
         shift = false -- one capital, as on a phone
-    elseif action == "space" then add(" ")
-    elseif action == "back" then backspace()
+        write()
+    elseif action == "alt" then
+        local b = focused()
+        if not (b and b.alt) then return end
+        add(b.alt)
+        shift = false
+        write()
+    elseif action == "take" then
+        K.AcceptSuggestion(1)
+        stand()
+        return
+    elseif action == "space" then add(" ") write()
+    elseif action == "back" then backspace() write()
     elseif action == "shift" then shift = not shift
     elseif action == "symbols" then at = at + 1
     elseif action == "send" then return K.Send()
     elseif action == "close" then return K.Close()
     elseif action == "next" or action == "previous" then
+        if field then
+            if field.step then field.step(action == "next" and 1 or -1) end
+            return
+        end
         local list, at = K.Channels(), 1
         for i, entry in ipairs(list) do
             if same(entry, channel) then at = i end
@@ -635,7 +818,7 @@ end
 ---------------------------------------------------------------------------
 
 local function unbind()
-    held = nil
+    held, pressed = nil, nil
     if bound and not inCombat() then
         ClearOverrideBindings(owner)
         bound = false
@@ -664,7 +847,17 @@ local function makeClicker(action, repeats)
     b:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -20, 20)
     b:RegisterForClicks("AnyDown", "AnyUp")
     b:SetScript("OnClick", function(_, _, down)
-        if repeats then
+        if action == "type" then
+            -- a tap types on the release; held, the corner letter goes in instead (the timer below)
+            if down then
+                pressed = { wait = HOLD }
+            else
+                -- (a release with no press of ours types nothing: A may still be down from picking the field)
+                local done = not pressed or pressed.done
+                pressed = nil
+                if not done then K.Press(action) end
+            end
+        elseif repeats then
             held, wait = down and action or nil, REPEAT_AFTER
             if down then K.Press(action) end
         elseif not down then
@@ -678,30 +871,28 @@ end
 local function marks()
     local pad = padStyle()
     for _, b in ipairs(rows[#rows]) do
-        mark(b, pad and b.pad or nil, { size = 22, point = "TOPRIGHT", x = -4, y = 0 })
+        mark(b, pad and b.pad or nil, { size = 20, point = "LEFT", x = 13, y = 0 })
+        b.text:ClearAllPoints()
+        b.text:SetPoint("CENTER", pad and 10 or 0, 0)
     end
-    mark(frame.previous, pad and "PADLSHOULDER" or nil, { size = 26, point = "LEFT", x = 0, y = 0 })
-    mark(frame.next, pad and "PADRSHOULDER" or nil, { size = 26, point = "RIGHT", x = 0, y = 0 })
+    mark(frame.previous, pad and "PADLSHOULDER" or nil, { size = 26, point = "CENTER", x = 0, y = 0 })
+    mark(frame.next, pad and "PADRSHOULDER" or nil, { size = 26, point = "CENTER", x = 0, y = 0 })
+    mark(suggestBar[1], pad and "PADRSTICK" or nil, { size = 18, point = "LEFT", x = 11, y = 0 })
+    frame.previous.text:SetText(pad and "" or "<")
+    frame.next.text:SetText(pad and "" or ">")
 end
 
 ---------------------------------------------------------------------------
 -- The window
 ---------------------------------------------------------------------------
 
-local function button(parent, width, height, onClick)
-    local b = CreateFrame("Button", nil, parent)
-    b:SetSize(width, height)
-    b.bg = b:CreateTexture(nil, "BACKGROUND")
-    b.bg:SetAllPoints()
-    MonraTheme.Fill(b.bg, MonraTheme.STYLE.panel)
-    local over = b:CreateTexture(nil, "HIGHLIGHT")
-    over:SetAllPoints()
-    over:SetColorTexture(1, 1, 1, 0.1)
-    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
-    b.text:SetPoint("CENTER")
-    b.text:SetFont(fontFile(), 20, "")
-    b:SetScript("OnClick", onClick)
-    return b
+-- the chat line comes back and the field lets go of the keyboard
+local function endField()
+    if not field then return end
+    local box = field.box
+    local keep = field.keepFocus
+    field, text, chatDraft = nil, chatDraft or "", nil
+    if not keep and box.HasFocus and box:HasFocus() then box:ClearFocus() end
 end
 
 local function build()
@@ -709,7 +900,7 @@ local function build()
     local width = COLS * KEY_W + (COLS - 1) * GAP
     frame = CreateFrame("Frame", "MonraKeyboardFrame", UIParent)
     frame:Hide()
-    frame:SetSize(width + 2 * PAD, 2 * PAD + 32 + 40 + SUGGEST_H + GAP + 6 * KEY_H + 5 * GAP + 4)
+    frame:SetSize(width + 2 * PAD, CONTROL_TOP + KEY_H + PAD)
     frame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 190)
     frame:SetFrameStrata("FULLSCREEN_DIALOG")
     frame:SetClampedToScreen(true)
@@ -723,7 +914,7 @@ local function build()
     end)
     local bg = frame:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    MonraTheme.Fill(bg, style.bg)
+    MonraTheme.Fill(bg, style.bg, 0.95)
     for _, edge in ipairs({ { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true },
         { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
         local line = frame:CreateTexture(nil, "BORDER")
@@ -733,30 +924,38 @@ local function build()
         if edge[3] then line:SetHeight(1) else line:SetWidth(1) end
     end
 
-    -- the channel, with LB / RB on either side
-    frame.previous = button(frame, 34, 28, function() K.Press("previous") end)
+    -- the channel or the field's name, with LB / RB on either side
+    frame.previous = button(frame, 44, HEAD_H, function() K.Press("previous") end)
     frame.previous:SetPoint("TOPLEFT", PAD, -PAD)
-    frame.previous.text:SetText("<")
-    frame.next = button(frame, 34, 28, function() K.Press("next") end)
+    frame.next = button(frame, 44, HEAD_H, function() K.Press("next") end)
     frame.next:SetPoint("TOPRIGHT", -PAD, -PAD)
-    frame.next.text:SetText(">")
-    frame.channel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    frame.channel:SetPoint("TOP", 0, -PAD - 6)
+    for _, side in ipairs({ frame.previous, frame.next }) do
+        side.text:SetFont(fontFile(), 16, "")
+        dress(side, "control")
+    end
+    frame.channel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    frame.channel:SetPoint("TOP", 0, -PAD - 5)
     MonraTheme.Text(frame.channel, style.heading)
 
-    local field = frame:CreateTexture(nil, "BORDER")
-    MonraTheme.Fill(field, style.field)
-    field:SetPoint("TOPLEFT", PAD, -PAD - 32)
-    field:SetSize(width, 34)
-    frame.line = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
-    frame.line:SetPoint("LEFT", field, "LEFT", 8, 0)
-    frame.line:SetPoint("RIGHT", field, "RIGHT", -8, 0)
+    -- the line: a sunken well with a rim of the accent
+    local well = CreateFrame("Frame", nil, frame)
+    well:SetPoint("TOPLEFT", PAD, -FIELD_TOP)
+    well:SetSize(width, FIELD_H)
+    local sunk = well:CreateTexture(nil, "BACKGROUND")
+    sunk:SetAllPoints()
+    MonraTheme.Fill(sunk, style.field)
+    local shade = well:CreateTexture(nil, "BORDER")
+    shade:SetColorTexture(0, 0, 0, 0.45)
+    shade:SetPoint("TOPLEFT")
+    shade:SetPoint("TOPRIGHT")
+    shade:SetHeight(3)
+    outline(well, style.trim, 0.55, 0, 1)
+    frame.line = well:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    frame.line:SetPoint("LEFT", well, "LEFT", 10, 0)
+    frame.line:SetPoint("RIGHT", well, "RIGHT", -10, 0)
     frame.line:SetFont(fontFile(), 18, "")
     frame.line:SetWordWrap(false)
-    -- a long line shows its end, where the typing is
-    frame.line:SetJustifyH("RIGHT")
 
-    local top = -PAD - 32 - 40 - SUGGEST_H - GAP
     rows[1] = {}
     for i = 1, SUGGEST_COUNT do
         local b = button(frame, KEY_W, SUGGEST_H, function()
@@ -772,11 +971,17 @@ local function build()
     for r = 1, 5 do
         pool[r], rows[r + 1] = {}, {}
         for c = 1, MOST do
-            pool[r][c] = button(frame, KEY_W, KEY_H, function()
+            local b = button(frame, KEY_W, KEY_H, function(_, mouse)
                 row, col = r + 1, c
-                K.Press("type")
+                K.Press(mouse == "RightButton" and "alt" or "type")
                 stand()
             end)
+            b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            b.hint = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            b.hint:SetPoint("TOPRIGHT", -4, -2)
+            b.hint:SetFont(fontFile(), 15, "")
+            MonraTheme.Text(b.hint, MonraTheme.STYLE.heading)
+            pool[r][c] = b
         end
     end
     local last = 7
@@ -787,26 +992,23 @@ local function build()
     for i, control in ipairs(CONTROLS) do
         local b = button(frame, control[3] * unit, KEY_H, function() K.Press(control[1]) end)
         b.id, b.pad = control[1], control[4]
+        if b.id == "send" then frame.send = b end
         b.left, b.width = left, control[3] * unit
-        b:SetPoint("TOPLEFT", PAD + left, top - 5 * (KEY_H + GAP) - 4)
-        b.text:SetFont(fontFile(), 15, "")
+        b:SetPoint("TOPLEFT", PAD + left, -CONTROL_TOP)
+        b.text:SetFont(fontFile(), 14, "")
         b.text:SetText(control[5] and word(control[5], control[2]) or control[2])
-        b.text:ClearAllPoints()
-        b.text:SetPoint("BOTTOM", 0, 8)
+        if control[1] == "close" then b.over:SetColorTexture(1, 0.3, 0.25, 0.2) end
         rows[last][i] = b
         left = left + b.width + GAP
     end
 
     ring = CreateFrame("Frame", nil, frame)
     ring:SetFrameLevel(frame:GetFrameLevel() + 5)
-    for _, edge in ipairs({ { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true },
-        { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
-        local line = ring:CreateTexture(nil, "OVERLAY")
-        line:SetColorTexture(1, 0.82, 0, 1)
-        line:SetPoint(edge[1])
-        line:SetPoint(edge[2])
-        if edge[3] then line:SetHeight(2) else line:SetWidth(2) end
-    end
+    local lift = ring:CreateTexture(nil, "ARTWORK")
+    lift:SetAllPoints()
+    lift:SetColorTexture(1, 1, 1, 0.1)
+    outline(ring, style.trim, 1, 0, 2)
+    outline(ring, style.trim, 0.25, 2, 2) -- a soft glow round the line
 
     owner = CreateFrame("Frame")
     for _, binding in ipairs(BINDINGS) do
@@ -822,6 +1024,14 @@ local function build()
                 K.Press(held)
             end
         end
+        if pressed and not pressed.done then
+            pressed.wait = pressed.wait - elapsed
+            local b = focused()
+            if pressed.wait <= 0 and b and b.alt then
+                pressed.done = true
+                K.Press("alt")
+            end
+        end
         since = since + elapsed
         if since < 0.1 then return end
         since = 0
@@ -835,6 +1045,7 @@ local function build()
     end)
     frame:SetScript("OnHide", function()
         unbind()
+        endField()
     end)
     if MonraScale then MonraScale.Register(frame) end
 end
@@ -895,6 +1106,7 @@ function K.Open(wanted, box)
         say("the keyboard cannot take the controller in a fight.")
         return false
     end
+    endField()
     if box ~= nil then anchorBox = box end
     if not frame then build() end
     choose(wanted or channel)
@@ -911,6 +1123,76 @@ function K.Close()
     if not frame then return end
     unbind()
     frame:Hide()
+end
+
+-- the mail's three fields: what each is called, and the order LB / RB walk
+local MAIL = { "SendMailNameEditBox", "SendMailSubjectEditBox", "SendMailBodyEditBox" }
+local TITLES = { SendMailNameEditBox = { "MAIL_TO_LABEL", "To" }, SendMailSubjectEditBox = { "MAIL_SUBJECT_LABEL", "Subject" },
+    SendMailBodyEditBox = { "MAIL_LABEL", "Mail" } }
+
+local function mailNames()
+    local recipients = _G.MonraUIMail and _G.MonraUIMail.Recipients
+    local ok, list = pcall(function() return recipients.Collect() end)
+    local out = {}
+    for _, entry in ipairs(ok and list or {}) do
+        if entry.enabled then out[#out + 1] = entry.target end
+    end
+    return out
+end
+
+local function describe(box)
+    local name = box.GetName and box:GetName()
+    local title = name and TITLES[name]
+    local found = { box = box, fresh = true, title = title and word(title[1], title[2]) or "Text",
+        numeric = box.IsNumeric and box:IsNumeric() and true or false }
+    for i, other in ipairs(MAIL) do
+        if other == name then
+            found.step = function(dir)
+                local next_ = _G[MAIL[(i - 1 + dir) % #MAIL + 1]]
+                if next_ then next_:SetFocus() end
+            end
+        end
+    end
+    if name == MAIL[1] then found.names = mailNames end
+    return found
+end
+
+-- the chat's boxes have their own way in; a forbidden box is not ours to touch
+local function fillable(box)
+    if not (box and box.GetText and box.SetText) then return false end
+    if box.IsForbidden and box:IsForbidden() then return false end
+    local name = box.GetName and box:GetName()
+    return box.monraField == true or name ~= nil and TITLES[name] ~= nil
+end
+
+-- the window the field is part of, to stand beside
+local function windowOf(box)
+    local f = box
+    while f.GetParent and f:GetParent() and f:GetParent() ~= UIParent do f = f:GetParent() end
+    return f
+end
+
+-- beside the window whose field is filled, so what is typed can be seen there
+local function placeBeside(anchor)
+    if not anchor then return end
+    frame:ClearAllPoints()
+    frame:SetPoint("LEFT", anchor, "RIGHT", CHAT_GAP, 0) -- (clamped to the screen)
+end
+
+local function openField(box)
+    if not frame then build() end
+    if not field then chatDraft = text end
+    field = describe(box)
+    local now = plain(box:GetText())
+    text, shift = type(now) == "string" and now or "", false
+    if not frame:IsShown() then
+        frame:Show()
+        if not moved then placeBeside(windowOf(box)) end
+        if padStyle() then bind() end
+    end
+    refresh()
+    marks()
+    stand()
 end
 
 function K.Toggle()
@@ -981,6 +1263,39 @@ function K.OnChatTyped()
     typed = typed + 1
     if K.IsOpen() then K.Close() end
 end
+
+---------------------------------------------------------------------------
+-- Opening with any other text field
+---------------------------------------------------------------------------
+
+local focusedBox
+-- The game has no event for a field taking the focus, so it is looked at: every window's fields are found this way.
+function K.Watch()
+    if field and K.IsOpen() then
+        -- the real keyboard or the mouse took over, or the field's window closed: the focus is left where it is
+        if not padStyle() then
+            field.keepFocus = true
+            K.Close()
+        elseif field.box.IsVisible and not field.box:IsVisible() then
+            K.Close()
+        end
+    end
+    local box = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() or nil
+    if box == focusedBox then return end
+    focusedBox = box
+    if not (box and fillable(box) and K.Auto() and padStyle()) or inCombat() then return end
+    if not (field and K.IsOpen()) and openedByKey() then return end
+    openField(box)
+end
+
+local since = 0
+local watcher = CreateFrame("Frame")
+watcher:SetScript("OnUpdate", function(_, elapsed)
+    since = since + elapsed
+    if since < 0.1 then return end
+    since = 0
+    K.Watch()
+end)
 
 function K.OnChatFocus(box)
     if not (K.Auto() and padStyle()) or K.IsOpen() or inCombat() or openedByKey() then return end

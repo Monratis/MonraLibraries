@@ -253,3 +253,10 @@
 - The reload question takes a controller and no longer appears over another Monra window you have just opened from Monra Addons.
 - Error window: our own close cross; a repeating error redraws it at most once a second; blocked actions are reported a frame later.
 - Monra Addons window: B closes the search results first; three places where long texts could overlap have more room.
+
+## 1.4.1.43
+
+- Controller: picking a mail field, or a text field of a Monra UI window (prices, amounts, searches, macros), brings the on-screen keyboard up beside it; Done leaves the text in the field, and in the mail LB / RB go from field to field.
+- Keyboard: a new look; the right stick click takes the first suggestion.
+- Keyboard: Polish letters are typed by holding A (or right-clicking) on a, c, e, l, n, o, s, x, z.
+- Keyboard: an English client now gets the English keyboard; pick Polish under Keyboard letters.
