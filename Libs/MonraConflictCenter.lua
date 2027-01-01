@@ -35,6 +35,8 @@ _G.MonraConflictCenter = C
 C.minor = MINOR
 C.providers = type(C.providers) == "table" and C.providers or {}
 
+local CloseOnEscape = MonraErrors and MonraErrors.CloseOnEscape
+
 -- One look for all of them: the shared theme (MonraTheme.lua); without it, the default one.
 local Theme = MonraTheme
 local STYLE = Theme and Theme.STYLE or {
@@ -1209,7 +1211,6 @@ function C:Create()
     f.reloadNote:SetText(T("reloadNote"))
 
     f.pool = {}
-    if UISpecialFrames then tinsert(UISpecialFrames, "MonraConflictCenterFrame") end
     if MonraGamepad and MonraGamepad.AttachNav then
         local padBar = MonraGamepad.CreatePromptBar(f, {
             { key = "D-Pad", label = "Move / pick" },
@@ -1289,6 +1290,11 @@ function C:Create()
         end
     end
     f:Hide()
+    if CloseOnEscape then
+        CloseOnEscape(f, "MonraConflictCenterFrame")
+    elseif UISpecialFrames then
+        table.insert(UISpecialFrames, "MonraConflictCenterFrame")
+    end
     self.frame = f
     return f
 end

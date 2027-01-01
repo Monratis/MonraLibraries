@@ -1,7 +1,9 @@
 # Monra - Libraries
 
+Summary: Required by Monra addons: one settings hub in the Esc menu and auction house prices updated twice a day.
+
 **Auction house prices for WoW Forever, delivered with your addon updates.** A small data and library addon used by
-Monra - Quest Buddy, Monra - Who Won That and Monra UI.
+Monra - Quest Buddy, Monra - Who Won That and Monra UI, which all require it.
 
 ## What it does
 

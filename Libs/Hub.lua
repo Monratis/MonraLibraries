@@ -68,6 +68,7 @@ local TAB, TAB_GAP = 34, 4
 local TITLE_FONT = "QuestFont_Super_Huge" -- the game's own fonts, so every language of the client reads
 local Theme = MonraTheme
 local STYLE = Theme.STYLE
+local CloseOnEscape = MonraErrors and MonraErrors.CloseOnEscape
 -- the word "Monra" is in the colour of the character's class wherever the name is written
 local TITLE = NAME
 do
@@ -1644,11 +1645,15 @@ local function reloadWindow()
     ask:SetText("Monra Addons: reload the interface to apply your changes?")
     button(w, "Reload", 180, 32, reloadUI, true, "primary"):SetPoint("BOTTOMLEFT", 30, 18)
     button(w, "Later", 180, 32, function() w:Hide() end, true):SetPoint("BOTTOMRIGHT", -30, 18)
-    table.insert(UISpecialFrames, "MonraReloadFrame") -- Esc is "Later"
     w:Hide()
     if MonraScale then MonraScale.Register(w) end
     if MonraGamepad and MonraGamepad.AttachNav then
         try(MonraGamepad.AttachNav, w, { auto = true, question = true, onCancel = function() w:Hide() end })
+    end
+    if CloseOnEscape then
+        CloseOnEscape(w, "MonraReloadFrame") -- Esc is "Later"
+    elseif UISpecialFrames then
+        table.insert(UISpecialFrames, "MonraReloadFrame")
     end
     return w
 end
@@ -2331,7 +2336,6 @@ function Hub:Build()
         Hub:Help()
         Hub:AskReload()
     end)
-    table.insert(UISpecialFrames, "MonraHubFrame") -- Esc closes it
 
     -- the header in two rows: the name with search and close, then the addons as tabs, as games lay out their menus
     -- flat and neutral, as on the addons' own windows: the tabs stand on the lighter strip
@@ -2560,6 +2564,11 @@ function Hub:Build()
     f.done = done
 
     if MonraGamepad and MonraGamepad.AttachNav then try(Hub.BuildGamepad, Hub, f) end
+    if CloseOnEscape then
+        CloseOnEscape(f, "MonraHubFrame") -- Esc closes it
+    elseif UISpecialFrames then
+        table.insert(UISpecialFrames, "MonraHubFrame")
+    end
 end
 
 function Hub:Open(selectIndex, selectView)

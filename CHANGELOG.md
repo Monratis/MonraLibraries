@@ -271,3 +271,9 @@
 
 - Controller: while another addon has a button on View (the roll pick of Who Won That), View is its own: holding it
   does not move the pad, and a panel that had the pad lets go of it.
+
+## 1.4.1.46
+
+- WoW Forever: shared `MonraErrors.CloseOnEscape` stack for Hub, Reload prompt, and Conflict Center so Esc closes
+  only the top Monra window without touching `UISpecialFrames` (avoids Group Finder taint).
+- Updated `CURSEFORGE.md` summary and description.

@@ -11,6 +11,138 @@ local FRAMES = 1000
 
 MonraErrors = {}
 
+-- Two worlds: WoW Forever is the Midnight client (project CAMELOT, build 16xxx).
+local function IsForever()
+    local build = GetBuildInfo and select(4, GetBuildInfo())
+    build = tonumber(build) or 0
+    return (WOW_PROJECT_CAMELOT ~= nil and WOW_PROJECT_ID == WOW_PROJECT_CAMELOT) or (build >= 16000 and build < 17000)
+end
+
+-- Esc closes a window. Elsewhere through UISpecialFrames; on WoW Forever with a handler of its own, because
+-- Forever's protected Group Finder starts from the same UISpecialFrames close stack, and an addon frame there taints
+-- it (C_LFGList.Search stops working). One stack for every Monra window on Forever: only the top window takes the
+-- keyboard, so one Esc closes just that one and with none shown the keys stay the game's.
+local escapeFrames, escapeShown = {}, {}
+local escapeClosing, escapeCombat
+
+local function inCombat()
+    return InCombatLockdown and InCombatLockdown() and true or false
+end
+
+local function forgetEscape(frame)
+    for i = #escapeShown, 1, -1 do
+        if escapeShown[i] == frame then table.remove(escapeShown, i) end
+    end
+end
+
+local function rememberEscape(frame)
+    forgetEscape(frame)
+    escapeShown[#escapeShown + 1] = frame
+end
+
+local function topEscape()
+    for i = #escapeShown, 1, -1 do
+        if not escapeShown[i]:IsShown() then table.remove(escapeShown, i) end
+    end
+    -- a window shown without the hook running (a test double) still joins the stack
+    for _, frame in ipairs(escapeFrames) do
+        if frame:IsShown() then
+            local known = false
+            for _, other in ipairs(escapeShown) do
+                if other == frame then known = true break end
+            end
+            if not known then escapeShown[#escapeShown + 1] = frame end
+        end
+    end
+    return escapeShown[#escapeShown]
+end
+
+local function syncEscape()
+    local top = topEscape()
+    local free = not inCombat()
+    for _, frame in ipairs(escapeFrames) do
+        local on = free and frame == top
+        if free then frame:SetPropagateKeyboardInput(true) end
+        frame:EnableKeyboard(on)
+    end
+end
+
+local function watchEscapeCombat()
+    if escapeCombat or type(CreateFrame) ~= "function" then return end
+    local frame = CreateFrame("Frame")
+    if not (frame and frame.RegisterEvent and frame.SetScript) then return end
+    escapeCombat = frame
+    frame:RegisterEvent("PLAYER_REGEN_DISABLED")
+    frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    frame:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_REGEN_DISABLED" then
+            for _, window in ipairs(escapeFrames) do window:EnableKeyboard(false) end
+        else
+            syncEscape()
+        end
+    end)
+end
+
+local function CloseOnEscape(frame, name)
+    name = name or (frame.GetName and frame:GetName())
+    if not IsForever() then
+        if type(UISpecialFrames) == "table" and name then
+            local found = false
+            for _, other in ipairs(UISpecialFrames) do
+                if other == name then found = true break end
+            end
+            if not found then table.insert(UISpecialFrames, name) end
+        end
+        return
+    end
+    if not (frame.EnableKeyboard and frame.SetPropagateKeyboardInput) then return end
+    for _, other in ipairs(escapeFrames) do
+        if other == frame then return end
+    end
+    escapeFrames[#escapeFrames + 1] = frame
+    watchEscapeCombat()
+    -- hooks, so the window's own OnShow and OnKeyDown handling stays
+    frame:HookScript("OnShow", function(self)
+        rememberEscape(self)
+        syncEscape()
+    end)
+    frame:HookScript("OnHide", function(self)
+        forgetEscape(self)
+        if escapeClosing then
+            if not inCombat() then self:EnableKeyboard(false) end
+        else
+            syncEscape()
+        end
+    end)
+    frame:HookScript("OnKeyDown", function(self, key)
+        if inCombat() then return end
+        if key ~= "ESCAPE" then
+            if topEscape() == self then self:SetPropagateKeyboardInput(true) end
+            return
+        end
+        if not self:IsShown() or topEscape() ~= self then
+            self:SetPropagateKeyboardInput(true)
+            return
+        end
+        self:SetPropagateKeyboardInput(false)
+        escapeClosing = true
+        self:Hide()
+        escapeClosing = false
+        forgetEscape(self)
+        self:EnableKeyboard(false)
+        if C_Timer and C_Timer.After then
+            C_Timer.After(0, syncEscape)
+        else
+            syncEscape()
+        end
+    end)
+    if frame:IsShown() then rememberEscape(frame) end
+    syncEscape()
+end
+
+MonraErrors.CloseOnEscape = CloseOnEscape
+MonraErrors.IsForever = IsForever
+
 -- a text the game keeps secret can be neither searched nor compared
 local function open_(value, instead)
     if issecretvalue and issecretvalue(value) then return instead end
@@ -72,13 +204,6 @@ local function makeWindow()
         w:SetBackdropColor(0.05, 0.05, 0.07, 0.96)
         w:SetBackdropBorderColor(0.85, 0.3, 0.3, 1)
     end
-    if type(UISpecialFrames) == "table" then
-        local found = false
-        for _, name in ipairs(UISpecialFrames) do
-            if name == "MonraLibrariesErrors" then found = true break end
-        end
-        if not found then tinsert(UISpecialFrames, "MonraLibrariesErrors") end
-    end
     local title = w:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", 10, -9)
     title:SetText(TITLE)
@@ -117,6 +242,7 @@ local function makeWindow()
         refresh()
     end)
     w:Hide()
+    CloseOnEscape(w, "MonraLibrariesErrors")
     win = w -- only once fully built, so a failure part-way tries again next time
 end
 
